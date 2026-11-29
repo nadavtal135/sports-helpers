@@ -5,8 +5,8 @@ function openJumpReview(r, file, jobId) {
   const fps = r.meta.analysis_video.fps, offset = r.meta.trim.source_frame_offset;
   const timeline = $("timeline"), form = $("jump-target-form"), key = `jump-target/${jobId}`;
   const byId = new Map(r.attempts.map(a => [a.attempt, a]));
-  const phases = {countermovement: "Countermovement", takeoff: "Takeoff", flight: "Flight",
-    contact: "First contact", landing_bottom: "Deepest landing bend", recovery: "Settled recovery"};
+  const phases = {countermovement: "Preparation · lowest dip", takeoff: "Takeoff", flight: "Flight",
+    contact: "Landing · First contact", landing_bottom: "Deepest landing bend", recovery: "Settled recovery"};
   const targetNames = {descent_s: "Descent time", landing_bend_deg: "Added knee bend", landing_torso_deg: "Landing torso lean"};
   let review, controller, closed = false;
 
@@ -15,6 +15,30 @@ function openJumpReview(r, file, jobId) {
     if (!cue) return `<span class="missing-phase">${label}<small>Unavailable</small></span>`;
     const limited = a.issues.some(q => q.phase === phase);
     return `<button type="button" data-phase="${phase}">${label}<small>${fmt(cue.source_frame / fps, 2, " s")}${limited ? " · uncertain" : ""}</small></button>`;
+  }
+
+  // Knee bend (projected hip–knee–ankle flexion, 0° = straight leg) at takeoff and landing,
+  // or why it could not be measured: the phase was not seen, or the knee was not tracked
+  // reliably there (a hidden leg, an oblique view).
+  function kneeValue(a, phase, key) {
+    if (a.frames[phase] == null) return {text: "not determined (phase not visible in the clip)", ok: false};
+    const v = a.metrics[key];
+    return v == null ? {text: "not determined (knee not tracked reliably here)", ok: false}
+      : {text: fmt(v, 0, "°"), ok: true};
+  }
+
+  function kneeLine(a) {
+    const take = kneeValue(a, "takeoff", "takeoff_knee_deg");
+    const contact = kneeValue(a, "contact", "contact_knee_deg");
+    const deepest = kneeValue(a, "landing_bottom", "landing_knee_deg");
+    const added = a.metrics.landing_bend_deg;
+    const landing = contact.ok && deepest.ok
+      ? `${contact.text} at first contact → ${deepest.text} at the deepest bend (+${fmt(added, 0, "°")})`
+      : contact.ok ? `${contact.text} at first contact; deepest bend ${deepest.text}`
+      : deepest.ok ? `${deepest.text} at the deepest bend; first contact ${contact.text}`
+      : contact.text;
+    const missing = !take.ok || !(contact.ok && deepest.ok);
+    return `<p class="knee-bend${missing ? " quality-note" : ""}" data-knee><strong>Knee bend</strong> · takeoff ${esc(take.text)} · landing ${esc(landing)}</p>`;
   }
 
   function attemptRow(a) {
@@ -30,6 +54,7 @@ function openJumpReview(r, file, jobId) {
       <div class="rep-head"><button class="rep-play" data-play aria-label="Play attempt ${a.attempt}">▶ Attempt ${a.attempt}</button>
       <span class="muted">${a.status === "confirmed" ? "Observed takeoff and contact" : "Partial view"}</span></div>
       <div class="phase-strip" aria-label="Attempt ${a.attempt} phases">${Object.entries(phases).map(([p, label]) => phaseButton(a, p, label)).join("")}</div>
+      ${kneeLine(a)}
       ${a.frames.contact != null || a.step === "observed" ? `<p>${a.step === "observed" ? "A visible foot lifted and replanted after landing. " : ""}<button class="text-button" data-recovery>Replay recovery</button></p>` : ""}
       ${issues}${target}
       <details class="rep-measures"><summary>Attempt measurements</summary>

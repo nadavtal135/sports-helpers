@@ -30,6 +30,18 @@ async def lifespan(_app):
 app = FastAPI(title="Sports Helpers", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def revalidate_ui(request: Request, call_next):
+    """The UI files (index.html, app.js, ...) carry no Cache-Control from StaticFiles, so a
+    browser may reuse an old copy for days by heuristic caching: after an update it kept
+    showing the old activity list (no Standing Jump Analysis). "no-cache" makes it ask
+    the server every time; an unchanged file still comes back as a quick 304."""
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 def _settings_schema():
     return {sport: {"fields": cfg.USER_SETTINGS, "guidance": cfg.GUIDANCE}
             for sport, cfg in jobs.SPORT_SETTINGS.items()}
