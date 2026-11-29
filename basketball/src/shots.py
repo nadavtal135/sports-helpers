@@ -150,6 +150,7 @@ class Shot:
     distance_m: float | None = None
     path: list[tuple[int, float, float]] = field(default_factory=list)   # ball (frame, x, y)
     motion: int | None = None
+    segment: int | None = None      # camera segment (index into the hoop timeline)
 
     @property
     def result(self) -> str:
@@ -167,7 +168,7 @@ class Shot:
             "shot": self.number, "result": self.result, "reason": self.reason,
             "evidence": list(self.evidence),
             "hands_up_s": t(self.start), "release_s": t(self.release),
-            "release_method": self.release_method,
+            "release_method": self.release_method, "camera_segment": self.segment,
             "rim_crossing_s": t(self.crossing), "decided_s": t(self.decided),
             "source_frame_release": self.release + frame_offset,
             "motion_s": t(self.motion),
@@ -221,6 +222,41 @@ def find_release(start: int, end: int, ball_y: np.ndarray, wrist_y: np.ndarray,
     return (start + int(np.nanargmin(window)) if np.isfinite(window).any() else start), "pose"
 
 
+def _reachable(chain: list[int], f: int, x, y, max_step: float, g: float, ball_px: float,
+               lookback: int = 6) -> bool:
+    """Whether the ball last seen at ``chain[-1]`` could be at sighting *f*: no faster than
+    *max_step* px per frame and, when its speed is known from the sighting before (at
+    most *lookback* frames earlier), no further than that speed times the frames elapsed
+    plus the fall gravity adds (25% slack, plus half a ball size). A bounce turns the
+    ball but does not speed it up."""
+    p1 = chain[-1]
+    dt = f - p1
+    step = float(np.hypot(x[f] - x[p1], y[f] - y[p1]))
+    limit = max_step * dt + ball_px
+    if len(chain) >= 2 and p1 - chain[-2] <= lookback:
+        p2 = chain[-2]
+        speed = float(np.hypot(x[p1] - x[p2], y[p1] - y[p2])) / (p1 - p2)
+        limit = min(limit, 1.25 * (speed * dt + 0.5 * g * dt * dt) + 0.5 * ball_px)
+    return step <= limit
+
+
+def _continues(frames: list[int], x, y, size, a: int, b: int, g: float, ball_px: float,
+               lookback: int = 6) -> bool:
+    """Whether sighting *b* lies where the ball seen at *a* was heading: within three ball
+    sizes, plus twice its speed times the frames between, of the point its velocity
+    (from the sighting before *a*, at most *lookback* frames earlier) and gravity
+    predict. True when there is no earlier sighting to take a velocity from."""
+    k = frames.index(a)
+    if k == 0 or a - frames[k - 1] > lookback:
+        return True
+    p = frames[k - 1]
+    vx, vy = (x[a] - x[p]) / (a - p), (y[a] - y[p]) / (a - p)
+    dt = b - a
+    err = np.hypot(x[b] - (x[a] + vx * dt), y[b] - (y[a] + vy * dt + 0.5 * g * dt * dt))
+    d = size[a] if np.isfinite(size[a]) else ball_px
+    return bool(err <= 3 * d + 2 * np.hypot(vx, vy) * dt)
+
+
 def _max_gap(frames: list[int]) -> int:
     return max((b - a for a, b in zip(frames, frames[1:])), default=0)
 
@@ -228,7 +264,9 @@ def _max_gap(frames: list[int]) -> int:
 def judge(shot: Shot, x: np.ndarray, y: np.ndarray, size: np.ndarray, hoop: Hoop, fps: float, *,
           until: int, inner_fraction: float, net_min_seconds: float, net_side_tolerance: float,
           rebound_margin: float, max_gap: int, evidence_gap: int, min_flight: int,
-          ball_to_rim: float, front_size: float) -> None:
+          ball_to_rim: float, front_size: float, rim_diameter_m: float = 0.49,
+          fall_speed_tolerance: float = 0.25, net_slow_factor: float = 1.3,
+          max_ball_speed_mps: float = 15.0) -> None:
     """Make, miss or unknown.
 
     A make comes down from above the rim, crosses the rim line inside it at the
@@ -252,8 +290,32 @@ def judge(shot: Shot, x: np.ndarray, y: np.ndarray, size: np.ndarray, hoop: Hoop
       is **unknown**.
     Misses still need positive evidence (outside the rim, rimmed out, in front,
     fell past the net, wide of the net, off the rim).
+
+    Net timing is scaled to the clip (changed from a fixed *net_min_seconds* floor,
+    which now only still counts as net drag). At 30 fps a fast clean swish
+    goes rim to net bottom in ~3 frames, under the old 0.15 s floor, and was
+    called "fell past the net". Gravity is converted to pixels per frame from the
+    rim's real width and the frame rate, and:
+
+    * a ball moving through the net faster than free fall from its own entry
+      speed allows (by more than *fall_speed_tolerance*) cannot be inside the
+      net: it is nearer the camera, falling past it. Miss.
+    * otherwise, crossing inside the rim and leaving under the net within the
+      rim's width, with no rebound, is a make; taking *net_slow_factor* × the
+      free-fall time (or the old *net_min_seconds*) or longer is reported as net
+      drag, faster as "not clearly slowed at this frame rate" (evidence only).
+    * leaving at the net's edge (outside the rim's width, inside the net
+      tolerance) needs the net drag too; without it the shot is unknown.
+
+    A "crossing" between two sightings that would need the ball to move faster
+    than *max_ball_speed_mps* is not a crossing: the two sightings are of
+    different moments (e.g. the first shot's rebound, then the ball back in the
+    hands for a second shot) and say nothing about the rim.
     """
     w = hoop.width
+    # Gravity in pixels per frame², at the rim's distance (where the rim's real width is known).
+    g = 9.81 * (w / rim_diameter_m) / (fps * fps)
+    max_step = max_ball_speed_mps * (w / rim_diameter_m) / fps     # px per frame
     frames = [f for f in range(shot.release, min(until, len(x))) if np.isfinite(x[f])]
     shot.path = [(f, float(x[f]), float(y[f])) for f in frames]
     shot.evidence = []
@@ -278,6 +340,8 @@ def judge(shot: Shot, x: np.ndarray, y: np.ndarray, size: np.ndarray, hoop: Hoop
     for a, b in zip(frames, frames[1:]):
         if a < above[0] or not (y[a] < hoop.cy <= y[b]):
             continue
+        if np.hypot(x[b] - x[a], y[b] - y[a]) / (b - a) > max_step:
+            continue   # an impossible jump, not one ball's path
         t = (hoop.cy - y[a]) / (y[b] - y[a])
         cross = a + t * (b - a)
         cross_x = x[a] + t * (x[b] - x[a])
@@ -288,6 +352,8 @@ def judge(shot: Shot, x: np.ndarray, y: np.ndarray, size: np.ndarray, hoop: Hoop
                 unknown = ("ball hidden while crossing the rim", b,
                            [f"{(b - a) / fps:.2f}s gap in the ball track at the rim"])
             continue
+        if not _continues(frames, x, y, size, a, b, g, ball_to_rim * w):
+            continue   # not where the ball was heading: another moment, not a crossing
         offset = abs(cross_x - hoop.cx) / (w / 2)
         if offset > inner_fraction:
             reason = "outside the rim"
@@ -338,13 +404,28 @@ def judge(shot: Shot, x: np.ndarray, y: np.ndarray, size: np.ndarray, hoop: Hoop
                 unknown = (why, last, checks + [why])
             continue
         out_frame, out_x, seen = out
-        if out_frame - cross < net_min_seconds * fps:
+        fall = _net_fall(frames, x, y, a, b, cross, seen, g, hoop)
+        if fall["too_fast"] > 1 + fall_speed_tolerance:
             reason = "fell past the net"
             continue
-        if abs(out_x - hoop.cx) > w / 2 + net_side_tolerance * w:
+        edge = abs(out_x - hoop.cx) - w / 2          # > 0: left the net outside the rim's width
+        if edge > net_side_tolerance * w:
             reason = "wide of the net"
             continue
-        checks += [f"left the net slowed by it ({(out_frame - cross) / fps:.2f}s rim to net bottom)",
+        passage = out_frame - cross
+        # The old fixed floor still counts as net drag, so a make it accepted stays one.
+        slowed = passage >= min(net_slow_factor * fall["free_fall_frames"], net_min_seconds * fps)
+        timing = (f"{passage / fps:.2f}s rim to net bottom; free fall would take "
+                  f"{fall['free_fall_frames'] / fps:.2f}s at this entry speed")
+        if edge > 0 and not slowed:
+            if unknown is None:
+                why = "left the net at its edge, too fast to show the net slowing it"
+                unknown = (why, seen, checks + [timing, why])
+            continue
+        checks += [("left the net under the rim" if edge <= 0 else "left the net at its edge")
+                   + f" ({abs(out_x - hoop.cx) / (w / 2):.0%} of the half-width from center)",
+                   ("slowed by the net: " if slowed else "not clearly slowed at this frame rate: ")
+                   + timing,
                    "never rose back over the rim"]
         shot.made, shot.reason, shot.crossing, shot.decided = True, "through the net", cross, seen
         shot.evidence = checks
@@ -356,11 +437,36 @@ def judge(shot: Shot, x: np.ndarray, y: np.ndarray, size: np.ndarray, hoop: Hoop
         return
 
     if reason == "never came down through the rim":
-        came_down = [f for f in frames if f > above[-1] and y[f] >= hoop.cy]
+        # Only sightings the ball could reach from its last one above the rim count:
+        # a ball resting elsewhere in the scene is not this ball coming down.
+        chain = [f for f in frames if f <= above[-1]][-2:]
+        for f in frames:
+            if f <= above[-1]:
+                continue
+            if _reachable(chain, f, x, y, max_step, g, ball_to_rim * w):
+                chain.append(f)
+        chain = [f for f in chain if f > above[-1]]
+        came_down = [f for f in chain if y[f] >= hoop.cy]
+        if len(came_down) < 2:
+            came_down = []          # one far-off box after a loss is not the ball coming down
+        else:
+            mx, my = np.median(x[came_down]), np.median(y[came_down])
+            if max(np.hypot(x[f] - mx, y[f] - my) for f in came_down) < ball_to_rim * w:
+                came_down = []      # never moves: a ball resting in the scene, not this one
         if not came_down:
-            shot.made, shot.decided = None, frames[-1]
-            shot.reason = "ball lost while still above the rim"
-            shot.evidence = ["no sighting at or below rim height after its last frame above it"]
+            last = above[-1]
+            off_path = [f for f in frames if f > last and f not in chain]
+            shot.made, shot.decided = None, (chain or [last])[-1]
+            at_rim = abs(x[last] - hoop.cx) < 1.5 * w and y[last] >= hoop.cy - 1.5 * w
+            shot.reason = ("ball lost at the rim, last seen just above the rim line" if at_rim
+                           else "ball lost while still above the rim")
+            shot.evidence = [f"last sighting on the ball's path at {last / fps:.2f}s, "
+                             f"({x[last]:.0f}, {y[last]:.0f}) px"
+                             + (", just above the rim" if at_rim else "")]
+            if off_path:
+                shot.evidence.append(f"{len(off_path)} later sighting(s) are off the ball's path "
+                                     "(too far to reach at a ball's speed): not used")
+            shot.evidence.append("a tracking loss is not evidence of a miss")
             return
 
     # A miss shows once the ball leaves the rim for good; "off the rim" if it bounced up there.
@@ -371,6 +477,174 @@ def judge(shot: Shot, x: np.ndarray, y: np.ndarray, size: np.ndarray, hoop: Hoop
     shot.made, shot.decided = False, (later[0] if later else frames[-1])
     shot.reason = "off the rim" if bounced else reason
     shot.evidence = [shot.reason]
+
+
+def not_a_shot(shot: Shot, x: np.ndarray, y: np.ndarray, hoop: Hoop, fps: float, *,
+               window_s: float, min_obs: int, recede_rims: float, early_s: float = 0.5,
+               gap_s: float = 0.3, lead_s: float = 0.3,
+               bounce_lookback_s: float = 1.0) -> tuple[str, list[str]] | None:
+    """``(reason, evidence)`` when a candidate is clearly not a shot attempt, else None.
+
+    Only a candidate whose release came from the pose fallback (the ball was not
+    seen leaving the hands) is checked. It is dropped only when the ball WAS seen
+    for at least *min_obs* frames around the release (at least 3 after it),
+    never got above the rim in the window, and, right after the release, moved
+    away from the hoop horizontally by at least *recede_rims* rim widths. That is
+    a player catching or gathering the ball with both hands up.
+
+    The recession is read from the ball's first moves, not fitted over the whole
+    window: a gathered ball often bounces back towards the hoop a second later,
+    and a line through those later sightings cancelled the recession on a real
+    clip. It is measured over one unbroken run of sightings, from the first one
+    up to *lead_s* before the release to the last one *early_s* after it (a gap
+    longer than *gap_s* ends the run, so sightings after it count for nothing),
+    as the furthest the ball got from the hoop after the release minus its
+    distance at the start of the run. The ball must also still be moving away
+    at the end of that run (not already coming back towards the hoop).
+
+    A ball lost early, or one heading towards the hoop, is kept (its shot is then
+    judged, usually unknown). A floor bounce just before is reported as
+    supporting evidence only: real jump shots often follow a dribble.
+    """
+    if shot.release_method != "pose":
+        return None
+    w = hoop.width
+    lo = max(0, shot.start - int(lead_s * fps))
+    hi = min(len(x), shot.release + int(window_s * fps) + 1)
+    seen = [f for f in range(lo, hi) if np.isfinite(x[f])]
+    after = [f for f in seen if f >= shot.release]
+    if len(seen) < min_obs or len(after) < 3:
+        return None
+    if any(y[f] < hoop.cy - 0.5 * w for f in seen if f >= shot.start):
+        return None
+
+    def dist(f):
+        return abs(float(x[f]) - hoop.cx)
+
+    # One unbroken run of sightings around the release: [release - lead, release + early].
+    early_end = shot.release + early_s * fps
+    near = [f for f in seen if shot.release - lead_s * fps <= f <= early_end]
+    runs, run = [], []
+    for f in near:
+        if run and f - run[-1] > gap_s * fps:
+            runs.append(run)
+            run = []
+        run.append(f)
+    if run:
+        runs.append(run)
+    run = next((r for r in runs if r[-1] >= shot.release), None)
+    post = [f for f in run or [] if f >= shot.release]
+    if not post:
+        return None
+    base = run[0]
+    at_release = min(run, key=lambda f: (abs(f - shot.release), f))
+    furthest = max(post, key=dist)
+    receded = dist(furthest) - dist(base)
+    still_leaving = dist(post[-1]) >= dist(at_release)
+    if receded < recede_rims * w or not still_leaving:
+        return None
+
+    evidence = [f"ball seen on {len(seen)} frames around the hands-up, never above the rim",
+                f"ball moved {receded / w:.1f} rim widths away from the hoop",
+                "release time came from the pose alone (the ball was not seen leaving the hands)",
+                f"early window: {dist(base):.0f} px from the hoop at {base / fps:.2f}s, "
+                f"{dist(furthest):.0f} px at {furthest / fps:.2f}s "
+                f"(+{receded:.0f} px, {(furthest - shot.release) / fps:.2f}s after the release)"]
+    before = [f for f in range(max(0, shot.start - int(bounce_lookback_s * fps)), shot.start + 1)
+              if np.isfinite(y[f])]
+    if before:
+        low = max(before, key=lambda f: y[f])
+        dropped = y[low] - min(y[f] for f in before if f <= low)
+        rose = y[low] - min((y[f] for f in seen if f > low), default=y[low])
+        if dropped > 2 * w and rose > w:
+            evidence.append("the ball bounced on the floor just before")
+    return "not a shot: the ball went away from the hoop (a catch or gather)", evidence
+
+
+def clearly_not_a_shot(shot: Shot, x: np.ndarray, y: np.ndarray, hoop: Hoop, fps: float, *,
+                       window_s: float, min_obs: int, recede_rims: float, early_s: float = 0.5,
+                       gap_s: float = 0.3, lead_s: float = 0.3) -> bool:
+    """The stricter test that may *remove* a candidate (``not_a_shot`` alone only flags it).
+
+    Both: ``not_a_shot`` holds with twice the recession, and no sighting in the whole
+    window after the release, including after a tracking gap, comes back closer to the
+    hoop than the ball was at the start of its early run. On a real clip the ball of a
+    real shot taken right after another was seen moving away, lost, then seen closer
+    to the hoop again; that must stay an (unknown) attempt, never vanish.
+    """
+    if not_a_shot(shot, x, y, hoop, fps, window_s=window_s, min_obs=min_obs,
+                  recede_rims=2 * recede_rims, early_s=early_s, gap_s=gap_s, lead_s=lead_s) is None:
+        return False
+    lo = shot.release - lead_s * fps
+    hi = min(len(x), shot.release + int(window_s * fps) + 1)
+    seen = [f for f in range(max(0, int(np.ceil(lo))), hi) if np.isfinite(x[f])]
+    if not seen:
+        return False
+    base = abs(float(x[seen[0]]) - hoop.cx)
+    return all(abs(float(x[f]) - hoop.cx) >= base for f in seen if f >= shot.release)
+
+
+def attempt_check(shot: Shot, x: np.ndarray, y: np.ndarray, hoop: Hoop, fps: float, **kw
+                  ) -> tuple[str, tuple[str, list[str]] | None]:
+    """``("keep", None)``, ``("flag", found)`` or ``("drop", found)`` for one candidate.
+
+    "flag": ``not_a_shot`` holds, so the shot is kept but shown as a possible
+    non-shot (``flag_possible_non_shot``). "drop": the stricter
+    ``clearly_not_a_shot`` holds too, the only case a candidate is removed.
+    *kw* are ``not_a_shot``'s keyword arguments.
+    """
+    found = not_a_shot(shot, x, y, hoop, fps, **kw)
+    if found is None:
+        return "keep", None
+    if clearly_not_a_shot(shot, x, y, hoop, fps, **kw):
+        return "drop", found
+    return "flag", found
+
+
+def flag_possible_non_shot(shot: Shot, found: tuple[str, list[str]]) -> None:
+    """Show a judged shot as UNKNOWN "possible non-shot", unless judge() found a make
+    (a ball seen going through the net is a shot). The judge's own call is kept in
+    the evidence, so nothing is hidden."""
+    if shot.made is True:
+        shot.evidence = list(shot.evidence) + ["(flagged as a possible non-shot, but the ball "
+                                               "went through the net)"]
+        return
+    judged = f"judge alone: {shot.label.lower()} ({shot.reason})"
+    shot.made = None
+    shot.reason = "possible non-shot: ball moved away from the hoop"
+    shot.evidence = list(found[1]) + [judged]
+
+
+def _net_fall(frames, x, y, a: int, b: int, cross: float, exit_frame: int, g: float,
+              hoop: Hoop) -> dict:
+    """How the ball's fall through the net compares with free fall from its entry speed.
+
+    ``too_fast``: the largest ratio, over observed steps between the crossing and
+    the exit sighting, of the measured fall speed to the most free fall from the
+    entry speed could reach by then (1 means exactly free fall; a net only slows
+    a ball, so well above 1 means it is not in the net). ``free_fall_frames``:
+    the time free fall would take from the rim line to the net bottom.
+    Speeds are averaged over each step, so a frame hidden by the net only
+    makes them less precise, never faster.
+    """
+    seen = [f for f in frames if f <= b]
+    entry = (y[b] - y[a]) / (b - a)
+    if len(seen) >= 3:      # the step before the crossing pair, if it was also falling
+        p, q = seen[-3], seen[-2]
+        entry = max(entry, (y[q] - y[p]) / (q - p))
+    entry = max(entry, 0.0)
+    height = hoop.net_bottom - hoop.cy
+    free_fall = ((-entry + np.sqrt(entry * entry + 2 * g * height)) / g if g > 0
+                 else height / max(entry, 1e-6))
+    steps = [f for f in frames if a <= f <= exit_frame]
+    worst = 0.0
+    for c, d in zip(steps, steps[1:]):
+        if d <= cross:
+            continue
+        speed = (y[d] - y[c]) / (d - c)
+        allowed = entry + g * max(0.0, (c + d) / 2 - cross) + 1.0   # 1 px/frame of keypoint jitter
+        worst = max(worst, speed / allowed)
+    return {"too_fast": worst, "free_fall_frames": float(free_fall), "entry_px_per_frame": float(entry)}
 
 
 def ball_unresolved(x: np.ndarray, y: np.ndarray, start: int, end: int, hoop: Hoop) -> bool:

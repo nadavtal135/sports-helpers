@@ -40,11 +40,11 @@ async function boot() {
   $("upload-limits").textContent = `Up to ${c.max_upload_mb} MB. MP4/MOV from a phone works.` +
     (c.mode === "live" ? ` Live analysis is limited to ${c.max_live_seconds}s per run (trim longer clips).` : "");
   $("provider-name").textContent = c.provider;
-  $("capture-tip").textContent = c.sports.squat.guidance.join(" ");
   $("privacy-note").textContent = c.mode === "live"
     ? `Live analysis uploads the (trimmed) video to the model provider, ${c.provider}, for pose estimation and segmentation. The API key stays on the server. The synthetic sample is never sent.`
     : "In fixture mode nothing leaves this server.";
   $("sample-note").textContent = "Synthetic footage with known outcomes; analyzed with simulated model replies.";
+  document.querySelectorAll(".sport").forEach(button => { button.disabled = false; });
   await restoreFromUrl();
 }
 
@@ -65,7 +65,8 @@ document.querySelectorAll(".sport").forEach((btn) => btn.addEventListener("click
   document.querySelectorAll(".sport").forEach((b) => b.classList.toggle("selected", b === btn));
   state.sport = btn.dataset.sport;
   show("step-upload");
-  show("capture-tip", state.sport === "squat" && !state.upload);
+  $("capture-tip").textContent = state.config.sports[state.sport].guidance.join(" ");
+  show("capture-tip", ["squat", "standing_jump"].includes(state.sport) && !state.upload);
   if (state.upload) renderSetup();
 }));
 
@@ -169,7 +170,8 @@ $("set-start").addEventListener("click", () => { $("trim-start").value = $("prev
 $("set-end").addEventListener("click", () => { $("trim-end").value = $("preview").currentTime.toFixed(1); updateTrim(); });
 $("change-clip").addEventListener("click", () => {
   state.upload = null; show("step-setup", false); $("file").value = "";
-  show("capture-tip", state.sport === "squat");
+  $("capture-tip").textContent = state.config.sports[state.sport].guidance.join(" ");
+  show("capture-tip", ["squat", "standing_jump"].includes(state.sport));
 });
 
 $("start").addEventListener("click", () => {
@@ -201,7 +203,7 @@ async function startJob() {
 }
 
 function watchJob() {
-  leaveSquatReview();
+  leaveTechniqueReview();
   ["step-sport", "step-upload", "step-setup", "step-results", "step-ended"].forEach((id) => show(id, false));
   show("step-progress");
   $("cancel").disabled = false;
@@ -244,7 +246,7 @@ $("cancel").addEventListener("click", async () => {
   try { await api(`/api/jobs/${state.job.id}/cancel`, { method: "POST" }); } catch (e) { $("progress-msg").textContent = e.message; }
 });
 $("retry").addEventListener("click", () => { show("step-ended", false); startJob(); });
-const restart = () => { leaveSquatReview(); history.replaceState(null, "", location.pathname); ["step-ended", "step-results", "step-progress"].forEach((id) => show(id, false)); show("step-sport"); show("step-upload"); if (state.upload) renderSetup(); };
+const restart = () => { leaveTechniqueReview(); history.replaceState(null, "", location.pathname); ["step-ended", "step-results", "step-progress"].forEach((id) => show(id, false)); show("step-sport"); show("step-upload"); if (state.upload) renderSetup(); };
 $("restart").addEventListener("click", restart);
 $("new-analysis").addEventListener("click", restart);
 
@@ -253,30 +255,33 @@ async function showResults() {
   let r;
   try { r = await api(`/api/jobs/${state.job.id}/result`); }
   catch (e) { $("ended-title").textContent = "Could not load results"; $("ended-msg").textContent = e.message; show("step-ended"); return; }
-  leaveSquatReview();
-  const squat = r.sport === "squat";
-  show("step-sport", !squat); show("step-upload", !squat);
+  leaveTechniqueReview();
+  const squat = r.sport === "squat", jump = r.sport === "standing_jump", technique = squat || jump;
+  show("step-sport", !technique); show("step-upload", !technique);
   show("step-setup", false);
   show("step-results");
-  $("step-results").classList.toggle("squat-results", squat);
-  $("results-title").textContent = squat ? "Squat technique review" : "Results";
-  for (const id of ["squat-overview", "footage-heading", "frame-caption", "set-summary"]) show(id, squat);
-  show("tiles", !squat);
-  show("event-help", !squat);
-  show("sim-banner", !squat && !!r.meta.simulated);
-  show("squat-sim", squat && !!r.meta.simulated);
+  $("step-results").classList.toggle("technique-results", technique);
+  $("results-title").textContent = jump ? "Standing jump technique review" : squat ? "Squat technique review" : "Results";
+  for (const id of ["technique-overview", "footage-heading", "frame-caption", "set-summary"]) show(id, technique);
+  show("targets-panel", squat);
+  show("jump-targets", jump);
+  show("tiles", !technique);
+  show("event-help", !technique);
+  show("sim-banner", !technique && !!r.meta.simulated);
+  show("technique-sim", technique && !!r.meta.simulated);
   const file = (n) => r.files.find((f) => f.name === n);
   const trim0 = r.meta.trim.start_s || 0;
   const vid = $("result-video");
   const v = file(`${r.sport}_annotated.mp4`);
-  if (!squat) vid.src = v ? `${v.url}?inline=1` : "";
+  if (!technique) vid.src = v ? `${v.url}?inline=1` : "";
   const seek = (t, lead = 0.3, play = true) => {
     vid.currentTime = Math.max(0, t - trim0 - lead);
     if (play) vid.play().catch(() => {}); else vid.pause();
   };
   $("warnings").innerHTML = (r.warnings || []).map((w) => `<div class="warn-item">⚠ ${esc(w)}</div>`).join("");
   if (r.sport === "basketball") renderBasketball(r, file, seek);
-  else if (squat) activeSquatReview = openSquatReview(r, file, state.job.id);
+  else if (jump) activeTechniqueReview = openJumpReview(r, file, state.job.id);
+  else if (squat) activeTechniqueReview = openSquatReview(r, file, state.job.id);
   else renderRunning(r, file, seek);
   $("downloads").innerHTML = r.files.map((f) => `<li><a href="${f.url}">${esc(f.name)}</a> <span class="muted small">${(f.bytes / 1024).toFixed(0)} KB</span></li>`).join("");
   if (r.files.length > 1) {
@@ -295,7 +300,8 @@ function renderBasketball(r, file, seek) {
     tile("Misses", s.misses, "", "miss"),
     tile("Unknown", s.unknown, "not judged; not misses", "unknown"),
     tile("FG%", s.fg_pct === null ? "—" : `${Math.round(s.fg_pct * 100)}%`,
-      `${s.makes} makes ÷ ${s.judged} judged (makes + misses)${s.unknown ? `; ${s.unknown} unknown excluded` : ""}`),
+      `${s.makes} makes ÷ ${s.judged} judged (makes + misses)${s.unknown ? `; ${s.unknown} unknown excluded` : ""}` +
+      (s.reviewed ? `; includes ${s.reviewed} call(s) you corrected` : "")),
   ].join("");
   $("timeline-title").textContent = "Shot timeline";
   $("timeline").innerHTML = r.shots.length ? r.shots.map((sh) => {
@@ -303,15 +309,38 @@ function renderBasketball(r, file, seek) {
     if (sh.distance_ft_estimate !== null) extra.push(`~${sh.distance_ft_estimate} ft (estimate)${sh.three_point_estimate ? ", likely a three" : ""}`);
     if (sh.side_on && sh.elbow_set_projected_deg !== null) extra.push(`projected elbow ${fmt(sh.elbow_set_projected_deg, 0)}° set → ${fmt(sh.elbow_release_projected_deg, 0)}° release`);
     if (sh.release_method === "pose") extra.push("release time from pose (ball not seen leaving the hand)");
-    return `<div class="event" data-t="${sh.release_s}"><div class="t">${fmt(sh.release_s, 1)} s</div>
-      <div><strong>Shot ${sh.shot}</strong> <span class="pill ${sh.result}">${sh.result.toUpperCase()}</span> ${esc(sh.reason)}
+    const label = (res) => res === "not_a_shot" ? "NOT A SHOT" : res.toUpperCase();
+    const pillClass = (res) => res === "not_a_shot" ? "notshot" : res;
+    const auto = sh.auto_result || sh.result;
+    const head = sh.reviewed
+      ? `<span class="pill ${pillClass(sh.result)}">${label(sh.result)}</span> <span class="muted small">your call · auto: ${label(auto)} (${esc(sh.auto_reason || sh.reason)})</span>`
+      : `<span class="pill ${pillClass(sh.result)}">${label(sh.result)}</span> ${esc(sh.reason)}`;
+    const opts = [["", `Auto (${label(auto).toLowerCase()})`], ["make", "Make"], ["miss", "Miss"], ["not_a_shot", "Not a shot"]]
+      .map(([v, t]) => `<option value="${v}"${(sh.reviewed || "") === v ? " selected" : ""}>${t}</option>`).join("");
+    return `<div class="event${sh.reviewed ? " reviewed" : ""}" data-t="${sh.release_s}"><div class="t">${fmt(sh.release_s, 1)} s</div>
+      <div><strong>Shot ${sh.shot}</strong> ${head}
+      <label class="review small">Your call <select data-shot="${sh.shot}">${opts}</select></label>
       <ul>${sh.evidence.map((e) => `<li>${esc(e)}</li>`).join("")}${extra.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div></div>`;
-  }).join("") : '<p class="muted" style="padding:10px">No shots were detected.</p>';
-  $("timeline").querySelectorAll(".event").forEach((el) => el.addEventListener("click", () => seek(parseFloat(el.dataset.t))));
-  const chart = file("shot_chart.png"), paths = file("ball_paths.png");
+  }).join("") + (r.not_shots || []).map((d) => `<div class="event notshot" data-t="${d.hands_up_s}"><div class="t">${fmt(d.hands_up_s, 1)} s</div>
+      <div><span class="pill notshot">NOT A SHOT</span> ${esc(d.reason.replace(/^not a shot: /, ""))}
+      <ul>${d.evidence.map((e) => `<li>${esc(e)}</li>`).join("")}<li>not counted in attempts or FG%</li></ul></div></div>`).join("")
+    : '<p class="muted" style="padding:10px">No shots were detected.</p>';
+  $("timeline").querySelectorAll(".event").forEach((el) => el.addEventListener("click", (e) => {
+    if (!e.target.closest(".review")) seek(parseFloat(el.dataset.t));
+  }));
+  $("timeline").querySelectorAll(".review select").forEach((sel) => sel.addEventListener("change", async () => {
+    sel.disabled = true;
+    try {
+      await api(`/api/jobs/${state.job.id}/shot-review`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shot: parseInt(sel.dataset.shot, 10), outcome: sel.value || null }) });
+      await showResults();
+    } catch (err) { alert(`Could not save your call: ${err.message}`); sel.disabled = false; }
+  }));
+  const chart = file("shot_chart.png"), paths = file("ball_paths.png"), rim = file("hoop_check.png");
   $("charts").innerHTML =
     (chart ? `<figure><img src="${chart.url}?inline=1" alt="Shot chart"><figcaption>Shot chart. Locations are <strong>estimates</strong> from a single camera, scaled by the shooter height and field-of-view settings. Hollow amber = unknown.</figcaption></figure>` : "") +
-    (paths ? `<figure><img src="${paths.url}?inline=1" alt="Ball paths at the hoop"><figcaption>Every tracked ball path against the rim line: what each call was read from.</figcaption></figure>` : "");
+    (paths ? `<figure><img src="${paths.url}?inline=1" alt="Ball paths at the hoop"><figcaption>Every tracked ball path against the rim line: what each call was read from.</figcaption></figure>` : "") +
+    (rim ? `<figure><img src="${rim.url}?inline=1" alt="Rim check"><figcaption><strong>Rim check: does this outline sit on the rim?</strong> The orange outline and the white rim line are where the app thinks the rim is, on the frame the hoop was found in. If they sit on the net or beside the rim, the make/miss calls on this clip cannot be trusted.</figcaption></figure>` : "");
   $("limits").innerHTML = "<strong>Limits.</strong> One shooter, one ball, a still camera. Shots are found from the pose, so a shot out of frame is missed. " +
     "Unknown means the ball track could not support a call (for example the ball was lost after crossing the rim); it is excluded from FG%, and it neither extends nor breaks a streak. " +
     "Court distance is an estimate. Elbow angles are 2D projections in the image, shown for side-on shots only, and are not anatomical joint angles.";

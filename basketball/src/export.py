@@ -29,7 +29,7 @@ def write(shots, angle, side_on, track, fps: float, offset: int, out_dir: Path, 
                       "release_source_frame", "release_method", "rim_crossing_s", "decided_s",
                       "side_on", "elbow_set_projected_deg", "elbow_release_projected_deg",
                       "court_x_m_estimate", "court_y_m_estimate", "distance_ft_estimate",
-                      "three_point_estimate"])
+                      "three_point_estimate", "camera_segment"])
         for s in shots:
             x, y = s.court_xy or (None, None)
             out.writerow([s.number, s.result, s.reason, " | ".join(s.evidence), t(s.start),
@@ -37,7 +37,8 @@ def write(shots, angle, side_on, track, fps: float, offset: int, out_dir: Path, 
                           t(s.decided), s.side_on, _num(s.elbow_set, 1), _num(s.elbow_release, 1),
                           _num(x), _num(y),
                           _num(s.distance_m * 3.2808 if s.distance_m is not None else None, 1),
-                          "" if s.court_xy is None else is_three(*s.court_xy)])
+                          "" if s.court_xy is None else is_three(*s.court_xy),
+                          "" if s.segment is None else s.segment])
 
     shot_of = np.zeros(len(angle), int)
     for s in shots:
@@ -69,3 +70,42 @@ def write(shots, angle, side_on, track, fps: float, offset: int, out_dir: Path, 
         "meta": meta,
     }, indent=2))
     return ["shots.csv", "frames.csv", "analysis.json"]
+
+
+def write_detections(all_boxes: dict, track, fps: float, offset: int, out_dir: Path, *,
+                     min_score: float, rescue_min: float) -> str:
+    """``ball_detections.csv``: every ball box SAM returned, at any score, for diagnosis.
+
+    ``score_band`` is "main" (at least *min_score*, eligible for the normal pick),
+    "rescue" (between *rescue_min* and *min_score*: only the blur rescue may use it)
+    or "below" (never used); "on head" for a box on a person's head (not the ball);
+    "static" for a ball that never moves (a ball on a
+    chair: never the shot ball) and "gated" for a box rejected as off the ball's
+    path. Rows with band "net_search" are not SAM boxes: the ball found in the net
+    by the local colour search (score empty). ``selected`` marks the box the track
+    kept on that frame. Coordinates are pixels of the analyzed video (see
+    analysis.json meta).
+    """
+    from .ball import key
+    name = "ball_detections.csv"
+    with (out_dir / name).open("w", newline="") as fh:
+        out = csv.writer(fh)
+        out.writerow(["frame", "source_frame", "t_s", "cx_px", "cy_px", "w_px", "h_px", "score",
+                      "score_band", "selected", "window_start_frame"])
+        for f in sorted(all_boxes):
+            for cx, cy, w, h, score, window in all_boxes[f]:
+                band = ("on head" if key(f, cx, cy) in track.on_head
+                        else "static" if key(f, cx, cy) in track.static
+                        else "gated" if key(f, cx, cy) in track.gated
+                        else "main" if score >= min_score else "rescue" if score >= rescue_min
+                        else "below")
+                chosen = (0 <= f < len(track.x) and np.isfinite(track.x[f])
+                          and abs(track.x[f] - cx) < 0.5 and abs(track.y[f] - cy) < 0.5)
+                out.writerow([f, f + offset, round((f + offset) / fps, 3), round(cx, 1), round(cy, 1),
+                              round(w, 1), round(h, 1), round(score, 3), band, bool(chosen),
+                              window])
+        recovered = track.recovered if track.recovered is not None else []
+        for f in np.flatnonzero(recovered):
+            out.writerow([f, f + offset, round((f + offset) / fps, 3), round(float(track.x[f]), 1),
+                          round(float(track.y[f]), 1), "", "", "", "net_search", True, ""])
+    return name
