@@ -39,7 +39,7 @@ cp .env.example .env    # then set VLMRUN_API_KEY=...
 python -m webapp.server
 ```
 
-With a key the badge reads **Live mode**. Live analysis **uploads the trimmed clip to the model provider** (VLM Run). The UI says so and asks for consent before each run. Calls are billed per frame, so clips are capped at 180 s after trimming (`SPORTS_HELPERS_MAX_SECONDS`). The key stays on the server: it is passed only to the analysis worker's environment, never sent to the browser, and redacted from worker logs. `.env` is git-ignored. Replies are cached in `data/cache/`, so re-running a clip with the same settings makes no new calls. The synthetic sample always uses fixture replies, even in live mode.
+With a key the badge reads **Live mode**. Live analysis **uploads the trimmed clip to the model provider** (VLM Run). The UI says so and asks for consent before each run. Calls are billed per frame, so clips are capped at 20 minutes after trimming by default (`SPORTS_HELPERS_MAX_SECONDS`, in seconds; `0` removes the cap). Clips longer than 2 minutes go to the pose model in 2-minute pieces, each cached on its own, and the results are joined with each person keeping one track. A long job may run for up to 12 × the clip's length, and at least an hour (`SPORTS_HELPERS_JOB_TIMEOUT`). The key stays on the server: it is passed only to the analysis worker's environment, never sent to the browser, and redacted from worker logs. `.env` is git-ignored. Replies are cached in `data/cache/`, so re-running a clip with the same settings makes no new calls. The synthetic sample always uses fixture replies, even in live mode.
 
 ## Filming guidance
 

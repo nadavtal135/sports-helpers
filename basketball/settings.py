@@ -35,6 +35,9 @@ class Settings:
     # Pose
     pose_fps: float = 15.0          # detector cadence; pose still runs on every frame
     max_persons: int = 1
+    # New: clips longer than this go to the pose model in pieces of at most this length
+    # (running.src.pose_chunks), each its own cached request; shorter clips are sent whole.
+    pose_chunk_seconds: float = 120.0
     person_iou: float = 0.6
     # Hoop
     hoop_prompt: str = "basketball hoop"

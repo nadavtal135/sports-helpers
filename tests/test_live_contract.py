@@ -68,7 +68,9 @@ def test_live_mode_requires_consent_and_bounds_length(tmp_path, monkeypatch, spo
     monkeypatch.setenv("SPORTS_HELPERS_MODE", "live")
     monkeypatch.setenv("VLMRUN_API_KEY", "test-key")
     from webapp import jobs
-    upload = {"id": "u1", "source": str(tmp_path / "x.mp4"), "duration": 600.0, "sample_of": None,
+    # Longer than the live limit (1200 s since long clips are sent to the pose model in pieces;
+    # it was 180 s, when this used a 600 s clip).
+    upload = {"id": "u1", "source": str(tmp_path / "x.mp4"), "duration": 1500.0, "sample_of": None,
               "filename": "x.mp4", "sha256": "0", "fps": 30.0, "width": 1, "height": 1}
     m = jobs.JobManager()
     with pytest.raises(PermissionError, match="Confirm"):

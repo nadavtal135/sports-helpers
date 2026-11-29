@@ -4,11 +4,12 @@ Conversion and gateway orchestration extracted from the Running pipeline
 (adapted from jeremyipark/vision-demos, Apache-2.0).
 """
 
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..settings import Gateway, PoseVideoSettings
-from . import pose, video
+from . import pose, pose_chunks, video
 from .cache import Cache, file_sha256, key_of
 
 POSE_CONTRACT = "flat-envelope-v1"
@@ -56,18 +57,29 @@ def prepare(source: Path, *, settings: PoseVideoSettings, gateway: Gateway, prov
 
     progress("pose", 0.0, f"Estimating the {subject}'s pose (ViTPose)")
     # Every frame, as the reference's EVERY_FRAME: detector stride 1, all frames billed.
-    extra_body = {"method": "pose", "video_fps": fps, "precision": gateway.precision,
-                  "video_max_frames": n}
-    key = key_of(video=video_hash, provider=provider.name, kind="pose", model=gateway.pose_model,
-                 extra_body=extra_body, contract=POSE_CONTRACT)
-    hit = cache.get_json("pose", key)
-    if hit is not None:
-        payload, cost = hit["payload"], 0.0
-    else:
-        payload, usage = provider.pose(mp4, model=gateway.pose_model, extra_body=extra_body,
-                                       ctx={"source_offset": offset, "n_frames": n, "fps": fps})
-        cache.put_json("pose", key, {"payload": payload, "usage": usage})
-        cost = float((usage or {}).get("cost") or 0)
+    def fetch(clip, start, length):
+        # One piece of the clip (start/length None: the whole clip, as before).
+        extra_body = {"method": "pose", "video_fps": fps, "precision": gateway.precision,
+                      "video_max_frames": n if length is None else length}
+        parts = {} if start is None else {"piece": [start, length]}
+        key = key_of(video=video_hash, provider=provider.name, kind="pose", model=gateway.pose_model,
+                     extra_body=extra_body, contract=POSE_CONTRACT, **parts)
+        hit = cache.get_json("pose", key)
+        if hit is not None:
+            return hit["payload"], 0.0, True
+        reply, usage = provider.pose(clip(), model=gateway.pose_model, extra_body=extra_body,
+                                     ctx={"source_offset": offset + (start or 0),
+                                          "n_frames": n if length is None else length, "fps": fps})
+        cache.put_json("pose", key, {"payload": reply, "usage": usage})
+        return reply, float((usage or {}).get("cost") or 0), False
+
+    with tempfile.TemporaryDirectory() as tmp:
+        payload, cost, _ = pose_chunks.run(
+            mp4, n, chunk_frames=int(round(settings.pose_chunk_seconds * fps)), fetch=fetch,
+            segment=lambda dst, start, length: video.segment(mp4, dst, start_frame=start,
+                                                             n_frames=length, fps=fps),
+            tmp_dir=Path(tmp), progress=lambda f, msg: progress("pose", f, msg),
+            check=lambda: check_cancelled(cancelled))
     check_cancelled(cancelled)
     frames = pose.unwrap(payload)
     pose.dedupe(frames, max_persons=settings.max_persons, iou=settings.person_iou)
@@ -78,7 +90,10 @@ def prepare(source: Path, *, settings: PoseVideoSettings, gateway: Gateway, prov
         "source": {**src, "sha256": src_hash},
         "trim": {"start_s": trim_start, "end_s": trim_end, "source_frame_offset": offset},
         "analysis_video": {"width": info.width, "height": info.height, "fps": fps, "n_frames": n},
-        "model": gateway.pose_model, "extra_body": extra_body,
+        "model": gateway.pose_model,
+        "extra_body": {"method": "pose", "video_fps": fps, "precision": gateway.precision,
+                       "video_max_frames": n},
+        "pose_pieces": len(pose_chunks.chunks(n, int(round(settings.pose_chunk_seconds * fps)))),
         "frames_returned": len(frames), "frames_with_person": sum(1 for f in frames if f["persons"]),
         "settings": settings.as_dict(),
         "cost_usd": round(cost, 6),

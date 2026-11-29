@@ -28,6 +28,9 @@ class PoseVideoSettings:
     convert_crf: int = 23
     output_crf: int = 20
     max_persons: int = 1
+    # New: clips longer than this go to the pose model in pieces of at most this length
+    # (pose_chunks), each its own cached request; shorter clips are sent whole, as before.
+    pose_chunk_seconds: float = 120.0
     person_iou: float = 0.6
 
     def as_dict(self) -> dict:

@@ -38,7 +38,7 @@ async function boot() {
     show("ffmpeg-banner");
   }
   $("upload-limits").textContent = `Up to ${c.max_upload_mb} MB. MP4/MOV from a phone works.` +
-    (c.mode === "live" ? ` Live analysis is limited to ${c.max_live_seconds}s per run (trim longer clips).` : "");
+    (c.mode === "live" && c.max_live_seconds ? ` Live analysis is limited to ${Math.round(c.max_live_seconds / 60)} minutes per run (trim longer clips).` : "");
   $("provider-name").textContent = c.provider;
   $("privacy-note").textContent = c.mode === "live"
     ? `Live analysis uploads the (trimmed) video to the model provider, ${c.provider}, for pose estimation and segmentation. The API key stays on the server. The synthetic sample is never sent.`

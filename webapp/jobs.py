@@ -38,9 +38,24 @@ STAGES = {
               ("export", "Rep exports", 0.05)],
 }
 MAX_UPLOAD_BYTES = int(os.getenv("SPORTS_HELPERS_MAX_UPLOAD_MB", "1024")) * 1024 * 1024
-MAX_SECONDS_LIVE = float(os.getenv("SPORTS_HELPERS_MAX_SECONDS", "180"))
+# Longest clip (after trimming) sent for live analysis: a cost guard, since calls are
+# billed per frame. Was 180 s; long clips now go to the pose model in pieces
+# (running.src.pose_chunks). 0 or less: no limit.
+MAX_SECONDS_LIVE = float(os.getenv("SPORTS_HELPERS_MAX_SECONDS", "1200"))
 MAX_CONCURRENT = int(os.getenv("SPORTS_HELPERS_MAX_JOBS", "2"))
+# A job is killed after JOB_TIMEOUT seconds, or JOB_SECONDS_PER_CLIP_SECOND x the clip's
+# length if that is longer (a 20-minute clip gets up to 4 hours).
 JOB_TIMEOUT = float(os.getenv("SPORTS_HELPERS_JOB_TIMEOUT", "3600"))
+JOB_SECONDS_PER_CLIP_SECOND = 12.0
+
+
+def live_limit() -> float | None:
+    """The live clip-length limit in seconds, or None when there is none."""
+    return MAX_SECONDS_LIVE if MAX_SECONDS_LIVE > 0 else None
+
+
+def job_timeout(clip_seconds: float | None) -> float:
+    return max(JOB_TIMEOUT, JOB_SECONDS_PER_CLIP_SECOND * (clip_seconds or 0.0))
 
 
 def data_dir() -> Path:
@@ -270,9 +285,11 @@ class JobManager:
                 raise PermissionError("Live analysis needs VLMRUN_API_KEY set on the server.")
             if not consent:
                 raise PermissionError("Confirm that the clip may be uploaded to the model provider.")
-            if (trim_end or duration) - trim_start > MAX_SECONDS_LIVE:
-                raise ValueError(f"Trim the clip to at most {MAX_SECONDS_LIVE:.0f} seconds for live "
-                                 "analysis (model calls are billed per frame).")
+            limit = live_limit()
+            if limit is not None and (trim_end or duration) - trim_start > limit:
+                raise ValueError(f"Trim the clip to at most {limit:.0f} seconds for live analysis "
+                                 "(model calls are billed per frame; the limit is "
+                                 "SPORTS_HELPERS_MAX_SECONDS on the server).")
             provider = "vlmrun"
 
         job = Job(id=uuid.uuid4().hex, sport=sport, upload_id=upload["id"], provider=provider,
@@ -324,6 +341,14 @@ class JobManager:
         if status != "completed":
             shutil.rmtree(out, ignore_errors=True)   # nothing half-written is offered for download
 
+    def _clip_seconds(self, job: Job) -> float | None:
+        try:
+            spec = json.loads((self.folder(job.id) / "job.json").read_text())
+            duration = float(spec["upload"]["duration"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return (job.trim_end or duration) - (job.trim_start or 0.0)
+
     def _run(self, job: Job) -> None:
         with self.slots:
             if job.id in self.cancelled:
@@ -343,7 +368,7 @@ class JobManager:
                                     stdout=subprocess.PIPE, stderr=log, text=True, cwd=str(REPO_DIR),
                                     env=env)
             self.procs[job.id] = proc
-            timer = threading.Timer(JOB_TIMEOUT, proc.kill)
+            timer = threading.Timer(job_timeout(self._clip_seconds(job)), proc.kill)
             timer.daemon = True
             timer.start()
             final = None

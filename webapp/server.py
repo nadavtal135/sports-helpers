@@ -56,7 +56,7 @@ def config():
             "provider": "VLM Run Gateway (gateway.vlm.run)",
             "ffmpeg": {"ok": status["ok"], "version": (status["ffmpeg"] or {}).get("version")},
             "max_upload_mb": jobs.MAX_UPLOAD_BYTES // 2**20,
-            "max_live_seconds": jobs.MAX_SECONDS_LIVE,
+            "max_live_seconds": jobs.live_limit(),
             "sports": _settings_schema()}
 
 

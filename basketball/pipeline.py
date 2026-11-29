@@ -22,6 +22,7 @@ from .settings import PIPELINE_VERSION, Gateway, Settings
 from .src import ball as ball_mod, net_search
 from .src import court, export, hoop as hoop_mod, pose, render, scenes, shots as shots_mod, video
 from .src.cache import Cache, file_sha256, key_of
+from running.src import pose_chunks
 from .src.providers.gateway import TRACK_MAX_FRAMES
 
 POSE_CONTRACT = "flat-envelope-v1"
@@ -89,12 +90,23 @@ def run(source: Path, out_dir: Path, *, settings: Settings, gateway: Gateway, pr
 
     # ── 2. pose ──────────────────────────────────────────────────────────────
     progress("pose", 0.0, "Estimating the shooter's pose (ViTPose)")
-    extra_body = {"method": "pose", "video_fps": settings.pose_fps,
-                  "precision": gateway.precision, "video_max_frames": n}
-    payload, costs["pose"], pose_hit = cached(
-        "pose", {"model": gateway.pose_model, "extra_body": extra_body, "contract": POSE_CONTRACT},
-        lambda: provider.pose(mp4, model=gateway.pose_model, extra_body=extra_body,
-                              ctx={"source_offset": offset, "n_frames": n, "fps": fps}))
+    def fetch_pose(clip, start, length):
+        # One piece of the clip (start/length None: the whole clip, as before).
+        extra_body = {"method": "pose", "video_fps": settings.pose_fps,
+                      "precision": gateway.precision, "video_max_frames": n if length is None else length}
+        parts = {} if start is None else {"piece": [start, length]}
+        return cached(
+            "pose", {"model": gateway.pose_model, "extra_body": extra_body, "contract": POSE_CONTRACT,
+                     **parts},
+            lambda: provider.pose(clip(), model=gateway.pose_model, extra_body=extra_body,
+                                  ctx={"source_offset": offset + (start or 0),
+                                       "n_frames": n if length is None else length, "fps": fps}))
+
+    payload, costs["pose"], pose_hit = pose_chunks.run(
+        mp4, n, chunk_frames=int(round(settings.pose_chunk_seconds * fps)), fetch=fetch_pose,
+        segment=lambda dst, start, length: video.segment(mp4, dst, start_frame=start,
+                                                         n_frames=length, fps=fps),
+        tmp_dir=tmp, progress=lambda f, msg: progress("pose", f, msg), check=check)
     check()
     frames = pose.unwrap(payload)
     # Every person's head, before the shooter is chosen: SAM can take a head for the ball.
