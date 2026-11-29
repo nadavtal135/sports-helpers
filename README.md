@@ -102,18 +102,15 @@ result = pipeline.run(Path("clip.mov"), Path("out/"), settings=settings.Settings
 
 ## Architecture
 
-```
-basketball/              running/                 webapp/
-  pipeline.py  (orchestration)                      server.py   FastAPI API + static UI
-  settings.py  (frozen dataclass, user-settable fields, guidance)   jobs.py     uploads, validation, job processes
-  sample.py    (synthetic fixture clip)            worker.py   one process per job
-  src/                                              static/     HTML/CSS/JS, no build step
-    providers/gateway.py   VLM Run calls (the only network code)
-    providers/fixture.py   simulated replies for the synthetic clip
-    pose.py, video.py, cache.py, skeleton.py
-    shots/ball/hoop/court  |  gait               analysis (no I/O)
-    render.py, export.py                         video, charts, files
-```
+Each sport has its own top-level folder with a pipeline, settings and a synthetic sample.
+
+| Folder | Contents |
+| --- | --- |
+| [basketball/](basketball/) | Shot analysis, ball and hoop tracking, court charts and exports |
+| [running/](running/) | Gait analysis, pose and video handling, and the VLM Run and fixture providers |
+| [squat/](squat/) | Rep detection, technique observations, pose overlays and per-rep exports |
+| [standing_jump/](standing_jump/) | Jump phases (preparation, takeoff, flight, landing, recovery), knee bend at takeoff and landing, overlays and exports |
+| [webapp/](webapp/) | Shared upload and review screens, FastAPI routes and job workers |
 
 - Provider calls, analysis and rendering are separate modules. Analysis functions take arrays and return results, which is what the tests exercise.
 - Squats and standing jumps have separate top-level packages, `squat/` and `standing_jump/`, each with its own detector, review logic, fixture and exports. Both reuse Running’s trimmed video preparation, ViTPose client, pose cache and side-view rendering. Their web reviews share frame-aligned players and comparison controls.

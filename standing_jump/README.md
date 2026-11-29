@@ -12,6 +12,8 @@ For example, the sample repeats the descent timing across four attempts. On atte
 
 ## How to read the phases
 
+Each attempt in the timeline shows its phases as **Preparation · lowest dip**, **Takeoff**, **Flight**, **Landing · First contact**, **Deepest landing bend** and **Settled recovery**, with a **Knee bend** line underneath: the projected knee flexion at takeoff, at first contact and at the deepest landing bend (0° is a straight leg). A phase the clip does not show reads "Unavailable". A knee value that cannot be read reliably says why ("phase not visible in the clip" or "knee not tracked reliably here"), and the line is highlighted.
+
 | Phase or measurement | What the cited frame shows |
 |---|---|
 | Countermovement | The lowest visible hip position in the dip before push-off. Descent time runs from departure from a visible standing pause to this position. Consecutive jumps can share a landing and dip without a separate measurable standing start. |

@@ -86,6 +86,29 @@ def free_port(host: str, start: int) -> int:
     return start
 
 
+def version() -> str:
+    """The git branch and commit this copy runs, when it is a git checkout."""
+    try:
+        branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=ROOT,
+                                capture_output=True, text=True, timeout=5).stdout.strip()
+        commit = subprocess.run(["git", "log", "-1", "--format=%h %cd", "--date=short"], cwd=ROOT,
+                                capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return "unknown (not a git checkout)"
+    return f"{branch} @ {commit}" if branch and commit else "unknown (not a git checkout)"
+
+
+def running_elsewhere(host: str, port: int) -> list[str] | None:
+    """The analyses offered by a Sports Helpers already listening on *port*, else None."""
+    import json
+
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/api/config", timeout=2) as reply:
+            return list(json.load(reply).get("sports") or [])
+    except (OSError, ValueError):
+        return None
+
+
 def open_when_ready(url: str) -> None:
     for _ in range(60):
         try:
@@ -113,10 +136,19 @@ def main() -> None:
     port = free_port(args.host, args.port)
     if port != args.port:
         print(f"[..] Port {args.port} is busy; using {port}")
+        other = running_elsewhere(args.host, args.port)
+        if other is not None:
+            print(f"[!!] Another Sports Helpers is still running at http://{args.host}:{args.port}/ "
+                  f"(offering: {', '.join(other) or 'nothing'}). It may be an older copy: close its "
+                  f"window, and use this one at port {port}.")
     url = f"http://{args.host}:{port}/"
     from webapp import jobs
 
     mode = jobs.mode()
+    names = {"basketball": "Basketball", "running": "Running", "squat": "Squat Analysis",
+             "standing_jump": "Standing Jump Analysis"}
+    print(f"[ok] Version: {version()}")
+    print("[ok] Analyses: " + ", ".join(names.get(s, s) for s in jobs.SPORT_SETTINGS))
     print(f"\nSports Helpers is starting at {url}  ({mode} mode)")
     if mode == "fixture":
         print("  No VLMRUN_API_KEY: only the synthetic sample clips can be analyzed.")
