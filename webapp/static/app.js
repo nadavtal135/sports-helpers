@@ -384,6 +384,27 @@ async function showResults() {
 
 const tile = (k, v, d = "", cls = "") => `<div class="tile ${cls}"><div class="k">${esc(k)}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
 
+// FG% per block of 10 counted shots, in time order, for long sessions (20+ shots).
+function shotBlocks(shots, size = 10) {
+  const counted = shots.filter((s) => s.result !== "not_a_shot" && (s.counted !== false || ["make", "miss"].includes(s.reviewed)))
+    .sort((a, b) => (a.release_s ?? 0) - (b.release_s ?? 0));
+  if (counted.length < 2 * size) return [];
+  const out = [];
+  for (let i = 0; i < counted.length; i += size) {
+    const part = counted.slice(i, i + size);
+    if (part.length < size / 2 && out.length) {   // a short tail joins the last block
+      const last = out[out.length - 1];
+      part.forEach((s) => { last.makes += s.result === "make"; last.judged += s.result === "make" || s.result === "miss"; });
+      last.last += part.length; last.end = part[part.length - 1].release_s ?? last.end;
+      continue;
+    }
+    out.push({ first: i + 1, last: i + part.length, start: part[0].release_s ?? 0, end: part[part.length - 1].release_s ?? 0,
+      makes: part.filter((s) => s.result === "make").length,
+      judged: part.filter((s) => s.result === "make" || s.result === "miss").length });
+  }
+  return out;
+}
+
 function renderBasketball(r, file, seek) {
   const s = r.stats;
   $("tiles").innerHTML = [
@@ -466,10 +487,15 @@ function renderBasketball(r, file, seek) {
       await showResults();
     } catch (err) { alert(`Could not save your call: ${err.message}`); sel.disabled = false; }
   }));
+  const blocks = shotBlocks(r.shots);
   const chart = file("shot_chart.png"), paths = file("ball_paths.png"), rim = file("hoop_check.png");
   $("charts").innerHTML =
     (chart ? `<figure><img src="${chart.url}?inline=1" alt="Shot chart"><figcaption>Shot chart. Locations are <strong>estimates</strong> from a single camera, scaled by the shooter height and field-of-view settings. Hollow amber = unknown.</figcaption></figure>` : "") +
     (paths ? `<figure><img src="${paths.url}?inline=1" alt="Ball paths at the hoop"><figcaption>Every tracked ball path against the rim line: what each call was read from.</figcaption></figure>` : "") +
+    (blocks.length ? `<figure class="wide" id="shot-blocks"><table class="steps"><thead><tr><th>Shots</th><th>Time</th><th>Makes</th><th>Judged</th><th>FG%</th></tr></thead>
+      <tbody>${blocks.map((b) => `<tr data-t="${b.start}"><td>${b.first}–${b.last}</td><td>${fmt(b.start, 0)}–${fmt(b.end, 0)} s</td><td>${b.makes}</td><td>${b.judged}</td>
+        <td>${b.judged ? `${Math.round(100 * b.makes / b.judged)}%` : "—"}</td></tr>`).join("")}</tbody></table>
+      <figcaption>Shooting over time: every 10 counted shots in order (your own calls and added shots included). Unknown shots count in the block but not in its FG%.</figcaption></figure>` : "") +
     (rim ? `<figure><img src="${rim.url}?inline=1" alt="Rim check"><figcaption><strong>Rim check: does this outline sit on the rim?</strong> The orange outline and the white rim line are where the app thinks the rim is, on the frame the hoop was found in. If they sit on the net or beside the rim, the make/miss calls on this clip cannot be trusted.</figcaption></figure>` : "");
   $("limits").innerHTML = "<strong>Limits.</strong> One shooter, one ball, a still camera. Shots are found from the pose, so a shot out of frame is missed. " +
     "Unknown means the ball track could not support a call (for example the ball was lost after crossing the rim); it is excluded from FG%, and it neither extends nor breaks a streak. " +
