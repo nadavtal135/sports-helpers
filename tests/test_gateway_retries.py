@@ -66,3 +66,44 @@ def test_gives_up_after_four_attempts(provider):
     with pytest.raises(openai.APIStatusError):
         provider._create(model="m")
     assert provider._client.calls == 4
+
+
+# ── a failed long job resumes: pieces received before the failure are cached ──
+
+def test_failed_long_job_resumes_where_it_stopped(tmp_path):
+    import dataclasses
+
+    from running import pipeline, sample, settings
+    from running.src.cache import Cache
+    from running.src.providers.fixture import FixtureProvider
+
+    class Flaky(FixtureProvider):
+        def __init__(self, fail_at=None):
+            super().__init__()
+            self.calls, self.fail_at = [], fail_at
+
+        def pose(self, video, **kw):
+            self.calls.append(kw["ctx"]["source_offset"])
+            if len(self.calls) == self.fail_at:
+                raise openai.APIConnectionError(request=REQUEST)
+            return super().pose(video, **kw)
+
+    clip = sample.make_sample(tmp_path / "run.mp4")
+    s = dataclasses.replace(settings.Settings(), pose_chunk_seconds=4.0)
+    cache = Cache(tmp_path / "cache")
+    first = Flaky(fail_at=2)
+    with pytest.raises(openai.APIConnectionError):
+        pipeline.run(clip, tmp_path / "a", settings=s, gateway=settings.Gateway(), provider=first, cache=cache)
+    again = Flaky()
+    r = pipeline.run(clip, tmp_path / "b", settings=s, gateway=settings.Gateway(), provider=again, cache=cache)
+    assert first.calls[0] not in again.calls                    # the piece received before is reused
+    assert again.calls[0] == first.calls[1]                     # it continues with the failed piece
+    assert r["summary"]["cadence_spm"]
+
+
+def test_failure_messages_say_a_retry_continues():
+    from webapp.worker import _friendly
+    assert "Try again continues from there" in _friendly(openai.APIConnectionError(request=REQUEST))
+    assert "Try again continues from there" in _friendly(status(502))
+    assert "rejected the API key" in _friendly(openai.AuthenticationError(
+        "bad key", response=httpx.Response(401, request=REQUEST), body=None))

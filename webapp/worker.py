@@ -101,12 +101,15 @@ def _friendly(exc: Exception) -> str:
     name = exc.__class__.__name__
     if name in ("AuthenticationError", "PermissionDeniedError"):
         return "The model provider rejected the API key. Check VLMRUN_API_KEY on the server."
+    # Replies received before the failure are cached (long clips go in pieces), so a retry
+    # continues where this run stopped and pays only for what is still missing.
+    resume = " Replies already received are kept: Try again continues from there."
     if name == "RateLimitError":
-        return "The model provider is rate-limiting requests. Try again in a few minutes."
+        return "The model provider is rate-limiting requests. Try again in a few minutes." + resume
     if name in ("APIConnectionError", "APITimeoutError"):
-        return "Could not reach the model provider (network error or timeout)."
-    if name == "APIStatusError":
-        return f"The model provider returned an error: {text[:300]}"
+        return "Could not reach the model provider (network error or timeout)." + resume
+    if name in ("APIStatusError", "InternalServerError"):
+        return f"The model provider returned an error: {text[:300]}." + resume
     return text[:600]
 
 
