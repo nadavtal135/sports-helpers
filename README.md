@@ -43,6 +43,15 @@ python -m webapp.server
 
 With a key the badge reads **Live mode**. Live analysis **uploads the trimmed clip to the model provider** (VLM Run). The UI says so and asks for consent before each run. Calls are billed per frame, so clips are capped at 20 minutes after trimming by default (`SPORTS_HELPERS_MAX_SECONDS`, in seconds; `0` removes the cap). Clips longer than 2 minutes go to the pose model in 2-minute pieces, each cached on its own, and the results are joined with each person keeping one track. A long job may run for up to 12 × the clip's length, and at least an hour (`SPORTS_HELPERS_JOB_TIMEOUT`). The key stays on the server: it is passed only to the analysis worker's environment, never sent to the browser, and redacted from worker logs. `.env` is git-ignored. Before a live run the setup screen estimates its model cost from your own earlier billed runs of the same analysis (logged in `data/costs.jsonl`; cached re-runs are free and not logged), and each live result states what it cost. **Your progress** on the home screen shows one trend per analysis (basketball FG%, running cadence, completed squat reps, median jump flight time) across your own clips. The numbers are kept in `data/history.jsonl` after the clips are cleared; deleting an analysis removes it there too. Finished analyses are listed under **Recent analyses** on the home screen, where you can open or delete them. Uploads and analyses are kept for 7 days (`SPORTS_HELPERS_KEEP_DAYS`; `0` keeps them until you delete them). Replies are cached in `data/cache/`, so re-running a clip with the same settings makes no new calls. The synthetic sample always uses fixture replies, even in live mode.
 
+## Troubleshooting
+
+- **An analysis is missing from the first screen** (for example Standing Jump Analysis): this folder runs an older version. The launcher's console says so on start. Close the app, run `update.bat` (or `./update.sh`), then start again; the console's `Analyses:` line lists what this copy offers. If the page still looks old, reload it once (Ctrl+F5).
+- **"Port 8000 is busy"**: another Sports Helpers window is probably still open, maybe an older copy. The console names what that one offers; close it, or use the address this window printed.
+- **FFmpeg not found**: on Windows the launcher offers to install it with winget; otherwise install it as shown under Setup.
+- **"Fixture mode" and your own clip is refused**: no API key is set, so only the built-in samples can be analyzed. Copy `.env.example` to `.env` and set `VLMRUN_API_KEY`.
+- **A long clip is refused**: live analysis is capped at 20 minutes after trimming (`SPORTS_HELPERS_MAX_SECONDS`) and uploads at 4 GB (`SPORTS_HELPERS_MAX_UPLOAD_MB`). Trim it, or raise the limits in `.env`.
+- **Basketball calls look wrong**: open the rim check under the results. If the outline is not on the rim, use **Fix the rim**. Mark the true outcome of any shot with **Your call**, and add shots the app missed.
+
 ## Filming guidance
 
 | | Basketball | Running | Squat Analysis | Standing Jump Analysis |
