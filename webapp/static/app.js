@@ -189,6 +189,9 @@ async function sendFile(file) {
 }
 
 $("file").addEventListener("change", (e) => sendFile(e.target.files[0]));
+$("record").addEventListener("change", (e) => sendFile(e.target.files[0]));
+// On a phone or tablet, offer the camera directly (the "capture" input); desktops keep "browse".
+show("record-row", window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
 const dz = $("dropzone");
 dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("over"); });
 dz.addEventListener("dragleave", () => dz.classList.remove("over"));

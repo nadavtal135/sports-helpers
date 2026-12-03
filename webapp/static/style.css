@@ -177,3 +177,4 @@ footer a { color: inherit; }
 .charts figure.wide table.steps { max-width: 760px; }
 .charts figure.wide table.steps th:first-child, .charts figure.wide table.steps td:first-child { text-align: left; }
 .charts figure.wide table.steps th:nth-child(2), .charts figure.wide table.steps td:nth-child(2) { text-align: right; }
+.button-like { display: inline-block; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); cursor: pointer; font-weight: 600; }
