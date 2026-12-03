@@ -59,3 +59,31 @@ def test_shots_by_estimated_distance():
     assert [(z["name"], z["shots"], z["makes"], z["judged"]) for z in rows] == [
         ("Threes", 1, 1, 1), ("Under 3 m", 2, 1, 2), ("3–5 m", 1, 1, 1), ("5 m to the arc", 1, 0, 0),
         ("No court spot", 1, 0, 1)]
+
+
+def form(shots):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    script = ("const src = require('fs').readFileSync(process.argv[1], 'utf8');"
+              "eval(src.match(/function shotForm[\\s\\S]*?\\n}\\n/)[0]);"
+              "console.log(JSON.stringify(shotForm(JSON.parse(process.argv[2]))));")
+    out = subprocess.run([node, "-e", script, str(APP), json.dumps(shots)], capture_output=True,
+                         text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def test_form_compares_makes_and_misses():
+    def shot(result, set_deg, rel_deg, motion, release, side_on=True):
+        return {"result": result, "side_on": side_on, "elbow_set_projected_deg": set_deg,
+                "elbow_release_projected_deg": rel_deg, "motion_s": motion, "release_s": release}
+    shots = [shot("make", 80, 160, 1.0, 1.6), shot("make", 84, 164, 5.0, 5.6), shot("make", 82, 162, 9.0, 9.6),
+             shot("miss", 70, 150, 13.0, 13.4), shot("miss", 72, 148, 17.0, 17.4),
+             shot("unknown", 60, 140, 20.0, 20.5), shot("make", 90, 170, 25.0, 25.6, side_on=False)]
+    rows = {r["label"]: r for r in form(shots)}
+    assert rows["Elbow at release (°)"]["makes"] == 162 and rows["Elbow at release (°)"]["misses"] == 149
+    assert rows["Elbow at set (°)"]["n"] == 5                       # unknown and front-on left out
+    assert rows["Motion start to release (s)"]["makes"] == pytest.approx(0.6)
+    assert rows["Motion start to release (s)"]["misses"] == pytest.approx(0.4)
+    assert rows["Elbow at release (°)"]["spread"] > 0
+    assert form(shots[:3]) == []                                    # fewer than 4 measured shots

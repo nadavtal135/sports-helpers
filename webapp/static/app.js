@@ -471,6 +471,24 @@ function openRimPicker(r, frameFile) {
   box.scrollIntoView({ behavior: "smooth" });
 }
 
+// Form: projected elbow at the set point and at release, and motion-to-release time, for
+// makes against misses (side-on shots with the values measured; from 4 such shots).
+function shotForm(shots) {
+  const usable = shots.filter((s) => !s.added && (s.result === "make" || s.result === "miss") && s.side_on);
+  const take = (list, key) => list.map((s) => s[key]).filter((v) => v !== null && v !== undefined);
+  const timing = (s) => (s.motion_s != null && s.release_s != null && s.release_s > s.motion_s) ? s.release_s - s.motion_s : null;
+  const withTiming = usable.map((s) => ({ ...s, motion_to_release_s: timing(s) }));
+  if (take(withTiming, "elbow_release_projected_deg").length < 4) return [];
+  const median = (xs) => { if (!xs.length) return null; const v = [...xs].sort((a, b) => a - b), m = Math.floor(v.length / 2); return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+  const sd = (xs) => { if (xs.length < 2) return null; const mu = xs.reduce((a, b) => a + b, 0) / xs.length; return Math.sqrt(xs.reduce((a, b) => a + (b - mu) ** 2, 0) / (xs.length - 1)); };
+  const metrics = [["Elbow at set (°)", "elbow_set_projected_deg", 0], ["Elbow at release (°)", "elbow_release_projected_deg", 0],
+    ["Motion start to release (s)", "motion_to_release_s", 2]];
+  const makes = withTiming.filter((s) => s.result === "make"), misses = withTiming.filter((s) => s.result === "miss");
+  return metrics.map(([label, key, d]) => ({ label, decimals: d,
+    makes: median(take(makes, key)), misses: median(take(misses, key)), spread: sd(take(withTiming, key)),
+    n: take(withTiming, key).length }));
+}
+
 // Makes and FG% by estimated distance (court spots are estimates from one camera).
 function shotZones(shots) {
   const counted = shots.filter((s) => s.result !== "not_a_shot" && !s.added && (s.counted !== false || ["make", "miss"].includes(s.reviewed)));
@@ -599,10 +617,14 @@ function renderBasketball(r, file, seek) {
   }));
   const blocks = shotBlocks(r.shots);
   const zones = shotZones(r.shots);
+  const formRows = shotForm(r.shots);
   const chart = file("shot_chart.png"), paths = file("ball_paths.png"), rim = file("hoop_check.png");
   $("charts").innerHTML =
     (chart ? `<figure><img src="${chart.url}?inline=1" alt="Shot chart"><figcaption>Shot chart. Locations are <strong>estimates</strong> from a single camera, scaled by the shooter height and field-of-view settings. Hollow amber = unknown.</figcaption></figure>` : "") +
     (paths ? `<figure><img src="${paths.url}?inline=1" alt="Ball paths at the hoop"><figcaption>Every tracked ball path against the rim line: what each call was read from.</figcaption></figure>` : "") +
+    (formRows.length ? `<figure class="wide" id="shot-form"><table class="steps"><thead><tr><th>Form (projected, side-on shots)</th><th>Makes</th><th>Misses</th><th>Spread (SD)</th><th>Shots</th></tr></thead>
+      <tbody>${formRows.map((f) => `<tr><td>${esc(f.label)}</td><td>${fmt(f.makes, f.decimals)}</td><td>${fmt(f.misses, f.decimals)}</td><td>${fmt(f.spread, f.decimals)}</td><td>${f.n}</td></tr>`).join("")}</tbody></table>
+      <figcaption>Form consistency: medians for makes and misses, and how much each value varies across shots (smaller is more repeatable). Elbow angles are 2D projections in the image, not anatomical joint angles; a big gap between makes and misses is worth watching on the video.</figcaption></figure>` : "") +
     (zones.length > 1 ? `<figure class="wide" id="shot-zones"><table class="steps"><thead><tr><th>Distance (estimate)</th><th>Shots</th><th>Makes</th><th>Judged</th><th>FG%</th></tr></thead>
       <tbody>${zones.map((z) => `<tr><td>${esc(z.name)}</td><td>${z.shots}</td><td>${z.makes}</td><td>${z.judged}</td><td>${z.judged ? `${Math.round(100 * z.makes / z.judged)}%` : "—"}</td></tr>`).join("")}</tbody></table>
       <figcaption>By distance: from each shot's estimated court spot (one camera, scaled by the shooter height and field of view), so treat the bands as rough. Shots you added have no court spot and are not listed here.</figcaption></figure>` : "") +
