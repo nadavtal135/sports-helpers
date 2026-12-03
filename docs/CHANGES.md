@@ -34,6 +34,7 @@ Changes since the Standing Jump fixes (PR #16), newest last. Each one has its ow
   unless you mark it.
 - **Add a missed shot.** Enter a time and make/miss; it is listed as "added by you",
   counted, and marked in `shots_reviewed.csv`.
+- **Agreement with your review.** The results say how often the automatic call matched your marks; `python -m basketball.evaluate` totals it over all your reviewed clips (a running accuracy measure from your own labels).
 - **Fix the rim.** Click the rim's two edges on the frame and analyze again with that rim
   (cached replies are reused; SAM is not asked for the hoop).
 - **Portrait clips** are welcome; the camera field of view is automatic from the frame's

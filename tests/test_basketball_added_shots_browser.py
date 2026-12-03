@@ -37,6 +37,7 @@ def test_add_a_missed_shot_in_the_results(fixture_url):
         pw.expect(added).to_contain_text("Added by you")
         pw.expect(added).to_contain_text("13.4 s")
         pw.expect(page.locator("#downloads")).to_contain_text("shots_reviewed.csv")
+        pw.expect(page.locator("#agreement")).to_contain_text("it missed 1 shot(s) you added")
         # Out of range: refused by the browser's own check, nothing is added.
         form = page.locator("#add-shot")
         form.locator("input[name=time]").fill("99")

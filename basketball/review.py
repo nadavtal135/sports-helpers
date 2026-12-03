@@ -175,6 +175,44 @@ def apply(result: dict, marks: dict[str, str], added: list[dict] | None = None) 
     if marks or added:
         out["auto_stats"] = result.get("stats")
         out["stats"] = tally(out["shots"])
+        out["agreement"] = agreement(out["shots"])
+    return out
+
+
+def _auto_call(s: dict) -> str:
+    """The automatic call as the owner would name it: make, miss, unknown, or not_a_shot for
+    a possible non-shot the analysis did not count."""
+    auto = s.get("auto_result", s["result"])
+    if auto == "unknown" and s.get("counted") is False:
+        return "not_a_shot"
+    return auto
+
+
+def agreement(shots: list[dict]) -> dict:
+    """How the automatic calls compare with the owner's marks (applied *shots*).
+
+    ``marked``: shots the owner marked; ``agreed``: the mark equals the automatic call;
+    ``wrong``: the app said make, miss or not-a-shot and the owner said otherwise;
+    ``unknown_resolved``: the app said unknown and the owner decided; ``added``: shots the
+    app did not find at all; ``confusion``: {automatic call: {owner's call: count}}."""
+    out = {"marked": 0, "agreed": 0, "wrong": 0, "unknown_resolved": 0, "added": 0, "confusion": {}}
+    for s in shots:
+        if s.get("added"):
+            out["added"] += 1
+            continue
+        mark = s.get("reviewed")
+        if not mark:
+            continue
+        auto = _auto_call(s)
+        out["marked"] += 1
+        out["confusion"].setdefault(auto, {}).setdefault(mark, 0)
+        out["confusion"][auto][mark] += 1
+        if auto == mark:
+            out["agreed"] += 1
+        elif auto == "unknown":
+            out["unknown_resolved"] += 1
+        else:
+            out["wrong"] += 1
     return out
 
 

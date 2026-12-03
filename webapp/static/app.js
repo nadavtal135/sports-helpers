@@ -514,6 +514,12 @@ function renderBasketball(r, file, seek) {
       `${s.makes} makes ÷ ${s.judged} judged (makes + misses)${s.unknown ? `; ${s.unknown} unknown excluded` : ""}` +
       (s.reviewed ? `; includes ${s.reviewed} call(s) you corrected` : "")),
   ].join("");
+  const ag = r.agreement;
+  if (ag && (ag.marked || ag.added)) {
+    $("tiles").insertAdjacentHTML("beforeend", `<p class="small muted wide" id="agreement">Your review: the app agreed with you on ${ag.agreed} of ${ag.marked} shot(s) you marked` +
+      (ag.wrong ? `, called ${ag.wrong} wrong` : "") + (ag.unknown_resolved ? `, left ${ag.unknown_resolved} unknown that you decided` : "") +
+      (ag.added ? `; it missed ${ag.added} shot(s) you added` : "") + ". (python -m basketball.evaluate totals this over all your reviewed clips.)</p>");
+  }
   $("timeline-title").textContent = "Shot timeline";
   const clipEnd = (r.meta.trim.start_s || 0) + r.meta.analysis_video.n_frames / r.meta.analysis_video.fps;
   const addForm = `<form class="add-shot" id="add-shot">

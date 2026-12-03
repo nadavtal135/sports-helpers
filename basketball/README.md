@@ -30,6 +30,7 @@ FG% = makes ÷ (makes + misses). Unknown shots are excluded and listed separatel
 
 - **Mark the true outcome.** Each shot in the results has a "Your call" menu: Make, Miss or Not a shot. Your mark is saved with the job and used for the results, FG% and `shots_reviewed.csv`, which lists the automatic call next to yours. "Not a shot" leaves attempts and FG%. Choosing "Auto" clears the mark.
 - **Add a missed shot.** Above the shot list, enter a time in the clip (or press "Use video time" while paused on it) and make or miss. The shot is saved with the job (`added_shots.json`), listed as "added by you", counted in attempts and FG%, and marked `added_by_you = yes` in `shots_reviewed.csv`. Remove it with its Remove button.
+- **How often the app agreed with you.** Once you mark shots, the results say how many marks matched the automatic call, how many it called wrong or left unknown, and how many shots it missed. `python -m basketball.evaluate` totals this over every basketball clip you reviewed, with a table of automatic call against your call (files only, no model calls).
 - **See what the ball detector saw.** Every job exports `ball_detections.csv`: every box SAM returned, at any score, with its score band (`main` ≥ 0.5, `rescue` 0.3–0.5, `below`) and whether the track kept it. To draw them on the original clip:
 
   ```bash
