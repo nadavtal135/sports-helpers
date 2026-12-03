@@ -112,6 +112,36 @@ async def create_job(request: Request):
     return job.public()
 
 
+@app.post("/api/jobs/{job_id}/rerun")
+async def rerun_job(job_id: str, request: Request):
+    """Analyze the same upload again, with the same trim and settings plus *settings* from
+    the body (e.g. the owner's rim). Replies already cached are reused, so it is cheap."""
+    import json as _json
+
+    job = _job(job_id)
+    if job.status in ("queued", "running"):
+        raise HTTPException(409, "Wait for this analysis to finish first.")
+    body = await request.json()
+    record = jobs.get_upload(job.upload_id)
+    if record is None:
+        raise HTTPException(404, "The original upload is gone (uploads are kept for a limited time); "
+                                 "upload the clip again.")
+    try:
+        spec = _json.loads((manager.folder(job_id) / "job.json").read_text())
+    except (OSError, ValueError):
+        spec = {}
+    settings = {**(spec.get("settings") or {}), **(body.get("settings") or {})}
+    try:
+        new = manager.create(sport=job.sport, upload=record, settings=settings,
+                             trim_start=job.trim_start, trim_end=job.trim_end,
+                             consent=bool(body.get("consent")))
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return new.public()
+
+
 def _job(job_id: str):
     job = manager.get(job_id)
     if job is None:

@@ -164,3 +164,12 @@ footer a { color: inherit; }
   .print-only { display: block; }
   a { color: inherit; text-decoration: none; }
 }
+.rim-stage { position: relative; display: inline-block; max-width: 100%; }
+.rim-stage img { display: block; max-width: 100%; height: auto; cursor: crosshair; border-radius: 8px; }
+.rim-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.rim-stage circle { fill: #ffd43b; stroke: #000; stroke-width: 1; }
+.rim-stage ellipse { fill: none; stroke: #ff922b; stroke-width: 2; }
+.rim-stage line { stroke: #fff; stroke-width: 1.5; }
+@media print { #rim-picker, #fix-rim { display: none !important; } }
+.charts .rim-stage svg { background: none; border: 0; border-radius: 0; height: 100%; }
+.charts .rim-stage img { width: auto; max-width: 100%; }

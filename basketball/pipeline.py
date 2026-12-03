@@ -137,11 +137,16 @@ def run(source: Path, out_dir: Path, *, settings: Settings, gateway: Gateway, pr
     progress("pose", 1.0, f"{len(spans)} candidate shot(s) found")
 
     # ── 3. hoop, per camera segment ──────────────────────────────────────────
-    progress("hoop", 0.0, "Finding the hoop (SAM 3.1)")
-    timeline, costs["hoop"], frame_img = locate_hoops(
-        mp4, n, fps, cuts, settings=settings, gateway=gateway, provider=provider,
-        cached=cached, offset=offset, width=info.width, height=info.height,
-        warnings_list=warnings_list, progress=progress)
+    if settings.rim_override:
+        timeline, frame_img = owner_rim(mp4, n, settings.rim_override)
+        warnings_list.append("The rim was set by you (Fix the rim), not found by SAM: "
+                             + timeline.segments[0].why + ".")
+    else:
+        progress("hoop", 0.0, "Finding the hoop (SAM 3.1)")
+        timeline, costs["hoop"], frame_img = locate_hoops(
+            mp4, n, fps, cuts, settings=settings, gateway=gateway, provider=provider,
+            cached=cached, offset=offset, width=info.width, height=info.height,
+            warnings_list=warnings_list, progress=progress)
     check()
 
     # ── 4. ball, around each shot ────────────────────────────────────────────
@@ -276,6 +281,10 @@ def run(source: Path, out_dir: Path, *, settings: Settings, gateway: Gateway, pr
                           settings=settings)
     checked = [sg.hoop for sg in timeline.segments if sg.hoop is not None]
     render.hoop_check(checked, frame_img, out_dir / "hoop_check.png")
+    if main_seg.hoop is not None and frame_img.get(main_seg.hoop.frame) is not None:
+        # The plain frame the rim was read on, for the "Fix the rim" picker.
+        cv2.imwrite(str(out_dir / "hoop_frame.jpg"), frame_img[main_seg.hoop.frame],
+                    [cv2.IMWRITE_JPEG_QUALITY, 90])
 
     total = time.perf_counter() - t_start
     meta = {
@@ -309,7 +318,7 @@ def run(source: Path, out_dir: Path, *, settings: Settings, gateway: Gateway, pr
     shutil_rmtree(tmp)
     progress("export", 1.0, "Done")
     return {"sport": "basketball", "stats": stats, "warnings": warnings_list,
-            "files": ["basketball_annotated.mp4", "shot_chart.png", "ball_paths.png", "hoop_check.png",
+            "files": ["basketball_annotated.mp4", "shot_chart.png", "ball_paths.png", "hoop_check.png", "hoop_frame.jpg",
                       *files],
             "not_shots": not_shots,
             "shots": [s.summary(fps, offset) | {"three_point_estimate": (view.is_three(*s.court_xy)
@@ -504,6 +513,20 @@ def _search_net(shot, track, hoop, fps, n, width, height, s: Settings, read_crop
             track.recovered[f] = True
             added.append(f)
     return added
+
+
+def owner_rim(mp4: Path, n: int, text: str):
+    """A one-segment hoop timeline from the owner's rim ("cx,cy,width"), and its frame."""
+    from .settings import parse_rim
+
+    cx, cy, width = parse_rim(text)
+    frame = n // 2
+    rim = hoop_mod.Hoop(cx=cx, cy=cy, left=cx - width / 2, right=cx + width / 2,
+                        top=cy - 0.12 * width, net_bottom=cy + 0.9 * width, score=1.0, frame=frame,
+                        notes=())
+    why = f"rim center ({cx:.0f}, {cy:.0f}) px, {width:.0f} px wide; net assumed {0.9 * width:.0f} px deep"
+    seg = hoop_mod.HoopSegment(0, n, rim, [rim], why)
+    return hoop_mod.HoopTimeline([seg]), {frame: video.read_frame(mp4, frame)}
 
 
 def locate_hoops(mp4: Path, n: int, fps: float, cuts: list[int], *, settings: Settings, gateway,

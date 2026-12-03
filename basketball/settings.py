@@ -46,6 +46,10 @@ class Settings:
     # New: which hoop when SAM finds several (see src/hoop.py CHOICES). "auto" takes
     # the largest rim, then switches to another if the ball is seen dropping through it.
     hoop_choice: str = "auto"
+    # New: the owner's own rim, "cx,cy,width" in pixels of the analysis frame (set by the
+    # "Fix the rim" tool in the results). When set, SAM is not asked for the hoop and this
+    # rim is used for the whole clip. Empty: located by SAM as usual.
+    rim_override: str = ""
     # New: camera cuts (src/scenes.py). The hoop is located once per camera segment,
     # and again every hoop_resample_seconds within a long one (a moving camera).
     scene_cut_threshold: float = 12.0    # mean abs frame difference (0-255) for a cut
@@ -173,6 +177,7 @@ USER_SETTINGS = {
                            "label": "Flag possible non-shots",
                            "help": "Hands up but the ball went away from the hoop: shown as unknown. "
                                    "Off by default."},
+    "rim_override": {"type": "text", "hidden": True, "label": "Rim position (from Fix the rim)"},
     "hoop_choice": {"type": "choice", "choices": ["auto", "largest", "highest_score", "left", "right"],
                     "labels": ["Auto (largest rim, or the one the ball goes through)",
                                "Largest rim", "Highest detection score",
@@ -201,6 +206,17 @@ GUIDANCE = [
 ]
 
 
+def parse_rim(text: str) -> tuple[float, float, float]:
+    """``(cx, cy, width)`` from "cx,cy,width" (analysis-frame pixels). Raises ValueError."""
+    try:
+        cx, cy, width = (float(v) for v in str(text).split(","))
+    except ValueError:
+        raise ValueError("Rim position must be three numbers: center x, center y, width") from None
+    if not (width >= 4 and cx >= 0 and cy >= 0):
+        raise ValueError("Rim position: the rim must be at least 4 px wide, inside the frame")
+    return cx, cy, width
+
+
 def from_user(overrides: dict | None) -> Settings:
     clean = {}
     for key, value in (overrides or {}).items():
@@ -212,6 +228,10 @@ def from_user(overrides: dict | None) -> Settings:
             if not match:
                 raise ValueError(f"{spec['label']} must be one of {spec['choices']}")
             value = match[0]
+        elif spec["type"] == "text":
+            value = "" if value is None else str(value).strip()
+            if key == "rim_override" and value:
+                parse_rim(value)               # raises ValueError when malformed
         elif spec.get("optional") and (value is None or str(value).strip() == ""):
             value = None                       # empty: the automatic value
         else:

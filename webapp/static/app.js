@@ -210,7 +210,7 @@ function renderSetup() {
   const spec = c.sports[sport];
   $("guidance").innerHTML = spec.guidance.map((g) => `<li>${esc(g)}</li>`).join("");
   show("settings-title", Object.keys(spec.fields).length > 0);
-  $("settings").innerHTML = Object.entries(spec.fields).map(([key, f]) => {
+  $("settings").innerHTML = Object.entries(spec.fields).filter(([, f]) => !f.hidden).map(([key, f]) => {
     let input;
     if (f.type === "choice") {
       input = `<select name="${key}">${f.choices.map((ch, i) => `<option value="${esc(ch)}">${esc((f.labels || [])[i] ?? ch)}</option>`).join("")}</select>`;
@@ -389,6 +389,66 @@ async function showResults() {
 
 const tile = (k, v, d = "", cls = "") => `<div class="tile ${cls}"><div class="k">${esc(k)}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
 
+// ── Fix the rim: click the rim's two edges on the frame, then re-analyze with that rim ──
+function openRimPicker(r, frameFile) {
+  const box = $("rim-picker");
+  const own = (r.meta.settings || {}).rim_override;
+  const live = state.config.mode === "live" && r.meta.provider !== "fixture";
+  box.innerHTML = `<h3>Fix the rim</h3>
+    <p class="small">Click the <strong>left edge</strong> of the rim, then its <strong>right edge</strong>, at the height of the rim's front lip. The clip is then analyzed again with this rim; replies already received are reused.</p>
+    <div class="rim-stage"><img id="rim-frame" src="${frameFile.url}?inline=1" alt="The frame the rim was read on"><svg id="rim-marks"></svg></div>
+    <p class="small" id="rim-readout" role="status">No points yet.</p>
+    ${live ? `<label class="consent"><input type="checkbox" id="rim-consent"> <span>Analyzing again may make a few billed calls (most replies come from the cache).</span></label>` : ""}
+    <div class="row"><button class="primary small" type="button" id="rim-apply" disabled>Re-analyze with this rim</button>
+      <button class="small" type="button" id="rim-reset">Clear points</button>
+      ${own ? `<button class="small" type="button" id="rim-auto">Use the automatic rim again</button>` : ""}
+      <button class="small" type="button" id="rim-close">Close</button></div>`;
+  show("rim-picker");
+  const img = $("rim-frame"), marks = $("rim-marks");
+  let pts = [];
+  const draw = () => {
+    const w = img.naturalWidth, h = img.naturalHeight;
+    marks.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    let svg = pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${Math.max(2, w / 160)}"></circle>`).join("");
+    if (pts.length === 2) {
+      const [[x1, y1], [x2, y2]] = pts, cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, rw = Math.abs(x2 - x1);
+      svg += `<ellipse cx="${cx}" cy="${cy}" rx="${rw / 2}" ry="${Math.max(2, rw * 0.12)}"></ellipse><line x1="${cx - rw}" x2="${cx + rw}" y1="${cy}" y2="${cy}"></line>`;
+      $("rim-readout").textContent = `Rim center (${cx.toFixed(0)}, ${cy.toFixed(0)}) px, ${rw.toFixed(0)} px wide.`;
+    } else {
+      $("rim-readout").textContent = pts.length ? "Now click the right edge of the rim." : "No points yet.";
+    }
+    marks.innerHTML = svg;
+    $("rim-apply").disabled = pts.length !== 2 || Math.abs(pts[1][0] - pts[0][0]) < 4;
+  };
+  img.addEventListener("load", draw);
+  img.addEventListener("click", (e) => {
+    const rect = img.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * img.naturalWidth / rect.width, y = (e.clientY - rect.top) * img.naturalHeight / rect.height;
+    pts = pts.length >= 2 ? [[x, y]] : [...pts, [x, y]];
+    draw();
+  });
+  $("rim-reset").onclick = () => { pts = []; draw(); };
+  $("rim-close").onclick = () => show("rim-picker", false);
+  const rerun = async (rimText) => {
+    const consent = live ? $("rim-consent").checked : false;
+    if (live && !consent) { $("rim-readout").textContent = "Tick the box above to allow the new analysis."; return; }
+    try {
+      leaveTechniqueReview();
+      state.job = await api(`/api/jobs/${state.job.id}/rerun`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: { rim_override: rimText }, consent }) });
+      history.replaceState(null, "", `#job=${state.job.id}`);
+      show("step-results", false);
+      watchJob();
+    } catch (err) { $("rim-readout").textContent = `Could not start the new analysis: ${err.message}`; }
+  };
+  $("rim-apply").onclick = () => {
+    const [[x1, y1], [x2, y2]] = pts;
+    rerun(`${((x1 + x2) / 2).toFixed(1)},${((y1 + y2) / 2).toFixed(1)},${Math.abs(x2 - x1).toFixed(1)}`);
+  };
+  if (own) $("rim-auto").onclick = () => rerun("");
+  box.scrollIntoView({ behavior: "smooth" });
+}
+
 // FG% per block of 10 counted shots, in time order, for long sessions (20+ shots).
 function shotBlocks(shots, size = 10) {
   const counted = shots.filter((s) => s.result !== "not_a_shot" && (s.counted !== false || ["make", "miss"].includes(s.reviewed)))
@@ -501,7 +561,9 @@ function renderBasketball(r, file, seek) {
       <tbody>${blocks.map((b) => `<tr data-t="${b.start}"><td>${b.first}–${b.last}</td><td>${fmt(b.start, 0)}–${fmt(b.end, 0)} s</td><td>${b.makes}</td><td>${b.judged}</td>
         <td>${b.judged ? `${Math.round(100 * b.makes / b.judged)}%` : "—"}</td></tr>`).join("")}</tbody></table>
       <figcaption>Shooting over time: every 10 counted shots in order (your own calls and added shots included). Unknown shots count in the block but not in its FG%.</figcaption></figure>` : "") +
-    (rim ? `<figure><img src="${rim.url}?inline=1" alt="Rim check"><figcaption><strong>Rim check: does this outline sit on the rim?</strong> The orange outline and the white rim line are where the app thinks the rim is, on the frame the hoop was found in. If they sit on the net or beside the rim, the make/miss calls on this clip cannot be trusted.</figcaption></figure>` : "");
+    (rim ? `<figure><img src="${rim.url}?inline=1" alt="Rim check"><figcaption><strong>Rim check: does this outline sit on the rim?</strong> The orange outline and the white rim line are where the app thinks the rim is, on the frame the hoop was found in. If they sit on the net or beside the rim, the make/miss calls on this clip cannot be trusted.${file("hoop_frame.jpg") ? ` <button class="small" type="button" id="fix-rim">Fix the rim</button>` : ""}</figcaption></figure>` : "") +
+    `<div id="rim-picker" class="wide" hidden></div>`;
+  if (file("hoop_frame.jpg")) $("fix-rim").addEventListener("click", () => openRimPicker(r, file("hoop_frame.jpg")));
   if (blocks.length) $("shot-blocks").querySelectorAll("tr[data-t]").forEach((tr) => tr.addEventListener("click", () => seek(parseFloat(tr.dataset.t))));
   $("limits").innerHTML = "<strong>Limits.</strong> One shooter, one ball, a still camera. Shots are found from the pose, so a shot out of frame is missed. " +
     "Unknown means the ball track could not support a call (for example the ball was lost after crossing the rim); it is excluded from FG%, and it neither extends nor breaks a streak. " +
