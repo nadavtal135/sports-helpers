@@ -497,6 +497,7 @@ function renderBasketball(r, file, seek) {
         <td>${b.judged ? `${Math.round(100 * b.makes / b.judged)}%` : "—"}</td></tr>`).join("")}</tbody></table>
       <figcaption>Shooting over time: every 10 counted shots in order (your own calls and added shots included). Unknown shots count in the block but not in its FG%.</figcaption></figure>` : "") +
     (rim ? `<figure><img src="${rim.url}?inline=1" alt="Rim check"><figcaption><strong>Rim check: does this outline sit on the rim?</strong> The orange outline and the white rim line are where the app thinks the rim is, on the frame the hoop was found in. If they sit on the net or beside the rim, the make/miss calls on this clip cannot be trusted.</figcaption></figure>` : "");
+  if (blocks.length) $("shot-blocks").querySelectorAll("tr[data-t]").forEach((tr) => tr.addEventListener("click", () => seek(parseFloat(tr.dataset.t))));
   $("limits").innerHTML = "<strong>Limits.</strong> One shooter, one ball, a still camera. Shots are found from the pose, so a shot out of frame is missed. " +
     "Unknown means the ball track could not support a call (for example the ball was lost after crossing the rim); it is excluded from FG%, and it neither extends nor breaks a streak. " +
     "Court distance is an estimate. Elbow angles are 2D projections in the image, shown for side-on shots only, and are not anatomical joint angles.";
