@@ -1,5 +1,26 @@
 "use strict";
 
+// Flight time and added landing bend by attempt, for sessions of 6 or more jumps: a falling
+// flight time across a session is the plainest sign of fatigue. Uncertain values are gaps.
+function jumpTrend(attempts) {
+  if (attempts.length < 6) return "";
+  const flight = attempts.map(a => a.metrics.flight_time_estimate_s);
+  const bend = attempts.map(a => a.metrics.landing_bend_deg);
+  const known = flight.filter(v => v !== null && v !== undefined);
+  if (known.length < 3) return "";
+  const third = Math.max(1, Math.floor(known.length / 3));
+  const mean = (xs) => xs.reduce((s, v) => s + v, 0) / xs.length;
+  const early = mean(known.slice(0, third)), late = mean(known.slice(-third));
+  const change = late - early;
+  return `<figure class="wide" id="jump-trend"><div class="progress-row"><div><strong>Flight time by attempt</strong>
+      <div class="small muted">${known.length} of ${attempts.length} attempts measured · first ${third}: ${fmt(early, 2, " s")} on average, last ${third}: ${fmt(late, 2, " s")} (${change >= 0 ? "+" : ""}${fmt(change, 2, " s")})</div></div>
+      ${sparkline(flight, 320, 54)}</div>
+    <div class="progress-row"><div><strong>Added landing knee bend by attempt</strong>
+      <div class="small muted">${bend.filter(v => v !== null && v !== undefined).length} of ${attempts.length} attempts measured</div></div>
+      ${sparkline(bend, 320, 54)}</div>
+    <figcaption>One point per attempt, in order; an attempt whose value could not be measured has no point. Flight time is an estimate from takeoff to first contact.</figcaption></figure>`;
+}
+
 function openJumpReview(r, file, jobId) {
   const footage = openTechniqueFootage(r, file, "There is too little visible movement for a technique observation.", true);
   const fps = r.meta.analysis_video.fps, offset = r.meta.trim.source_frame_offset;
@@ -126,6 +147,8 @@ function openJumpReview(r, file, jobId) {
   $("set-summary").textContent = `${r.summary.confirmed_jumps} confirmed · ${r.summary.partial_attempts} partial` +
     (r.summary.side ? ` · ${r.summary.side} side measured` : "");
   $("charts").replaceChildren();
+  const trend = jumpTrend(r.attempts);
+  if (trend) $("charts").insertAdjacentHTML("beforeend", trend);
   $("limits").textContent = "Takeoff and first contact are estimates from the shoe edge against the exposed floor when visible, or from ankle movement. " +
     "Use the shoes and floor to check the exact frame. Knee flexion and torso lean are side-view projections. " +
     "Times and frame numbers refer to the original clip on the analysis frame grid.";
