@@ -50,3 +50,16 @@ def test_pause_is_not_measured_and_short_tail_is_left_out():
 def test_trimmed_clip_windows_are_in_original_clip_seconds():
     windows = cadence_windows(rows_for(120, lambda t: 0.7, start_s=30), 30, 150)
     assert windows[0]["start_s"] == 30 and windows[-1]["end_s"] == 150
+
+
+def test_left_right_contact_and_asymmetry_per_window():
+    rows = rows_for(200, lambda t: 0.7)
+    for r in rows:   # the right foot spends longer on the ground in the second minute
+        r["contact_seconds"] = 0.25 if r["foot"] == "left" or r["mid_stance"] < 60 else 0.30
+    windows = cadence_windows(rows, 0, 200)
+    assert (windows[0]["contact_left_s"], windows[0]["contact_right_s"]) == (0.25, 0.25)
+    assert windows[0]["contact_asymmetry_pct"] == 0.0
+    assert windows[1]["contact_right_s"] == 0.30
+    assert windows[1]["contact_asymmetry_pct"] == pytest.approx(100 * 0.05 / 0.275, abs=0.1)
+    no_left = [r for r in rows if r["foot"] == "right"]
+    assert cadence_windows(no_left, 0, 200)[0]["contact_asymmetry_pct"] is None

@@ -701,11 +701,13 @@ function renderRunning(r, file, seek) {
     const ws = r.windows_summary;
     const drift = ws ? `Cadence went from ${fmt(ws.first_spm, 0)} to ${fmt(ws.last_spm, 0)} spm (${ws.change_spm >= 0 ? "+" : ""}${fmt(ws.change_spm, 0)}) between the first and the last measured ${fmt(ws.window_s, 0)} s window.` : "";
     $("charts").insertAdjacentHTML("beforeend", `<figure class="wide" id="cadence-windows"><table class="steps">
-      <thead><tr><th>Window</th><th>From</th><th>Cadence</th><th>Strides</th><th>Contact (proxy)</th></tr></thead>
+      <thead><tr><th>Window</th><th>From</th><th>Cadence</th><th>Strides</th><th>Contact (proxy)</th><th>Left / right</th><th>Asymmetry</th></tr></thead>
       <tbody>${r.windows.map((w, i) => `<tr data-t="${w.start_s}"><td>${i + 1}</td><td>${fmt(w.start_s, 0)}–${fmt(w.end_s, 0)} s</td>
         <td>${w.cadence_spm === null ? "not measured" : `${fmt(w.cadence_spm, 0)} spm`}</td><td>${w.strides}</td>
-        <td>${w.contact_s === null ? "—" : fmt(w.contact_s, 3, " s")}</td></tr>`).join("")}</tbody></table>
-      <figcaption>Cadence over time: 120 ÷ mean same-foot stride within each window. A window with fewer than 3 strides (a pause or a tracking gap) is not measured. ${drift} Click a row to jump the video.</figcaption></figure>`);
+        <td>${w.contact_s === null ? "—" : fmt(w.contact_s, 3, " s")}</td>
+        <td>${w.contact_left_s == null || w.contact_right_s == null ? "—" : `${fmt(w.contact_left_s, 3)} / ${fmt(w.contact_right_s, 3)} s`}</td>
+        <td>${w.contact_asymmetry_pct == null ? "—" : fmt(w.contact_asymmetry_pct, 1, " %")}</td></tr>`).join("")}</tbody></table>
+      <figcaption>Cadence over time: 120 ÷ mean same-foot stride within each window. A window with fewer than 3 strides (a pause or a tracking gap) is not measured. Asymmetry is the left–right difference in contact time as a share of their mean; contact is a proxy from the ankle, and the far leg is often tracked less well, so compare windows rather than reading one value. ${drift} Click a row to jump the video.</figcaption></figure>`);
     $("cadence-windows").querySelectorAll("tr[data-t]").forEach((tr) => tr.addEventListener("click", () => seek(parseFloat(tr.dataset.t))));
   }
   const svg = $("charts").querySelector("svg");

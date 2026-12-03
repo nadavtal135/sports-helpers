@@ -69,11 +69,12 @@ def run(source: Path, out_dir: Path, *, settings: Settings, gateway: Gateway, pr
     if windows:
         with (out_dir / "cadence_windows.csv").open("w", newline="") as fh:
             out = csv.writer(fh)
-            out.writerow(["start_s", "end_s", "steps", "strides", "cadence_spm", "contact_proxy_s"])
+            cols = ["start_s", "end_s", "steps", "strides", "cadence_spm", "contact_s",
+                    "contact_left_s", "contact_right_s", "contact_asymmetry_pct"]
+            out.writerow([{"contact_s": "contact_proxy_s", "contact_left_s": "contact_proxy_left_s",
+                           "contact_right_s": "contact_proxy_right_s"}.get(c, c) for c in cols])
             for w in windows:
-                out.writerow([w["start_s"], w["end_s"], w["steps"], w["strides"],
-                              "" if w["cadence_spm"] is None else w["cadence_spm"],
-                              "" if w["contact_s"] is None else w["contact_s"]])
+                out.writerow(["" if w[c] is None else w[c] for c in cols])
         files.append("cadence_windows.csv")
     shutil.rmtree(tmp, ignore_errors=True)
     progress("export", 1.0, "Done")
@@ -178,9 +179,18 @@ def cadence_windows(rows: list[dict], start_s: float, end_s: float, *, min_strid
         strides = [r["stride_seconds"] for r in inside if r.get("stride_seconds")]
         contact = [r["contact_seconds"] for r in inside if r.get("contact_seconds")]
         cadence = round(120.0 / float(np.mean(strides)), 1) if len(strides) >= min_strides else None
+        per_foot = {}
+        for foot in ("left", "right"):
+            c = [r["contact_seconds"] for r in inside if r.get("foot") == foot and r.get("contact_seconds")]
+            per_foot[foot] = round(float(np.mean(c)), 3) if len(c) >= min_strides else None
+        left, right = per_foot["left"], per_foot["right"]
+        # Contact asymmetry: |L - R| / mean(L, R), in percent; a common fatigue/imbalance cue.
+        asym = (round(100 * abs(left - right) / ((left + right) / 2), 1)
+                if left and right else None)
         out.append({"start_s": round(w0, 2), "end_s": round(w1, 2), "steps": len(inside),
                     "strides": len(strides), "cadence_spm": cadence,
-                    "contact_s": round(float(np.mean(contact)), 3) if contact else None})
+                    "contact_s": round(float(np.mean(contact)), 3) if contact else None,
+                    "contact_left_s": left, "contact_right_s": right, "contact_asymmetry_pct": asym})
         w0 = w1
     # A short tail (under half a window) is too little to compare: it is left out.
     if len(out) >= 2 and out[-1]["end_s"] - out[-1]["start_s"] < width / 2:
