@@ -147,7 +147,10 @@ class Settings:
     elbow_min_projected: float = 0.5
     set_window_seconds: float = 0.3
     # Court (an estimate from one camera)
-    camera_hfov_degrees: float = 70.0
+    # Horizontal field of view of the camera. None = auto: 70° (a phone's main lens) across
+    # the long side of the frame, so a portrait clip gets the narrower angle across its
+    # width (about 43° for 9:16). See court.auto_hfov.
+    camera_hfov_degrees: float | None = None
     player_height_m: float = 1.75
     court_yaw_degrees: float = 0.0
     three_point_radius_m: float = 6.75
@@ -177,9 +180,10 @@ USER_SETTINGS = {
                     "label": "Hoop", "help": "When more than one hoop is visible."},
     "player_height_m": {"type": "float", "min": 1.2, "max": 2.3, "default": 1.75,
                         "label": "Shooter height (m)", "help": "Scales estimated court distances."},
-    "camera_hfov_degrees": {"type": "float", "min": 40, "max": 120, "default": 70,
+    "camera_hfov_degrees": {"type": "float", "min": 25, "max": 120, "default": None, "optional": True,
                             "label": "Camera horizontal field of view (°)",
-                            "help": "About 70° for a phone's main lens in landscape."},
+                            "help": "Empty = auto: about 70° for a phone's main lens in landscape, "
+                                    "about 43° in portrait (9:16)."},
     "court_yaw_degrees": {"type": "float", "min": -45, "max": 45, "default": 0,
                           "label": "Camera yaw (°)",
                           "help": "Turns the court if the camera is not square to the backboard."},
@@ -191,7 +195,7 @@ USER_SETTINGS = {
 GUIDANCE = [
     "One shooter and one ball; keep other players out of frame.",
     "Phone on a tripod or set down: the camera must not move.",
-    "Landscape, with the whole hoop (rim and net) and the shooter's full body in shot.",
+    "Landscape or portrait, with the whole hoop (rim and net) and the shooter's full body in shot.",
     "Good light; avoid shooting straight into the sun or a bright window.",
     "Side-on views give the most useful (projected) elbow angles.",
 ]
@@ -208,6 +212,8 @@ def from_user(overrides: dict | None) -> Settings:
             if not match:
                 raise ValueError(f"{spec['label']} must be one of {spec['choices']}")
             value = match[0]
+        elif spec.get("optional") and (value is None or str(value).strip() == ""):
+            value = None                       # empty: the automatic value
         else:
             value = float(value)
             if not spec["min"] <= value <= spec["max"]:

@@ -26,6 +26,16 @@ CORNER_THREE_X = 6.6
 LANE_HALF_WIDTH = CORNER_THREE_X / 3   # the paint is the middle third of the three's width
 
 
+def auto_hfov(width: int, height: int, long_side_degrees: float = 70.0) -> float:
+    """The horizontal field of view for a frame of *width* x *height* from a lens that spans
+    *long_side_degrees* across the long side: unchanged in landscape, narrower in portrait
+    (a 9:16 phone clip: about 43°). Square pixels assumed."""
+    if width >= height:
+        return long_side_degrees
+    half = math.atan(math.tan(math.radians(long_side_degrees) / 2) * width / height)
+    return round(math.degrees(2 * half), 1)
+
+
 def project(feet_u: float, body_px: float, hoop, *, frame_width: int, hfov_degrees: float,
             player_height_m: float, rim_diameter_m: float, yaw_degrees: float
             ) -> tuple[float, float]:

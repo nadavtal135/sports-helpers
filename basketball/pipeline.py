@@ -10,6 +10,7 @@ outcome end to end; no console UI.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import time
 import warnings
@@ -65,6 +66,9 @@ def run(source: Path, out_dir: Path, *, settings: Settings, gateway: Gateway, pr
                       progress=lambda f: progress("convert", f, "Converting video"), cancel_check=cancelled)
     check()
     info = video.inspect(mp4)
+    hfov_auto = settings.camera_hfov_degrees is None
+    if hfov_auto:   # from the clip's orientation (see court.auto_hfov)
+        settings = dataclasses.replace(settings, camera_hfov_degrees=court.auto_hfov(info.width, info.height))
     fps = info.fps
     n = info.n_frames
     offset = int(round(trim_start * fps))   # converted frame k == source frame offset + k
@@ -292,6 +296,7 @@ def run(source: Path, out_dir: Path, *, settings: Settings, gateway: Gateway, pr
                  "frames_found": int(track.found.sum()),
                  "diameter_px": None if not np.isfinite(track.diameter) else round(track.diameter, 1)},
         "settings": settings.as_dict(),
+        "camera_hfov_auto": hfov_auto,
         "cost_usd": {k: round(v, 6) for k, v in {**costs, "total": sum(costs.values())}.items()},
         "seconds": round(total, 2),
     }

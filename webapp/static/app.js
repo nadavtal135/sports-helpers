@@ -215,7 +215,7 @@ function renderSetup() {
     if (f.type === "choice") {
       input = `<select name="${key}">${f.choices.map((ch, i) => `<option value="${esc(ch)}">${esc((f.labels || [])[i] ?? ch)}</option>`).join("")}</select>`;
     } else {
-      input = `<input name="${key}" type="number" step="any" min="${f.min}" max="${f.max}" value="${f.default}">`;
+      input = `<input name="${key}" type="number" step="any" min="${f.min}" max="${f.max}" value="${f.default ?? ""}"${f.optional ? ' placeholder="Auto"' : ""}>`;
     }
     return `<label>${esc(f.label)}${input}${f.help ? `<span class="help">${esc(f.help)}</span>` : ""}</label>`;
   }).join("");

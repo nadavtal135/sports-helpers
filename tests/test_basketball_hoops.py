@@ -231,3 +231,27 @@ def test_crowd_without_a_shooter_is_left_for_dedupe():
     info = pose.select_shooter(frames, [(0, 50)])
     assert info["unresolved_segments"] == 1
     assert all(len(f["persons"]) == 2 for f in frames)        # untouched; dedupe picks the largest
+
+
+# ── camera field of view: automatic from the clip's orientation ───────────────
+
+def test_field_of_view_is_automatic_from_the_frame_shape():
+    from basketball.src import court
+
+    assert court.auto_hfov(1280, 720) == 70.0                  # landscape: unchanged
+    assert court.auto_hfov(576, 1024) == pytest.approx(43.0, abs=0.2)   # 9:16 portrait
+    assert court.auto_hfov(720, 720) == 70.0
+    s = settings.Settings()
+    assert s.camera_hfov_degrees is None
+    assert settings.from_user({"camera_hfov_degrees": ""}).camera_hfov_degrees is None
+    assert settings.from_user({"camera_hfov_degrees": "55"}).camera_hfov_degrees == 55.0
+    with pytest.raises(ValueError):
+        settings.from_user({"camera_hfov_degrees": "200"})
+
+
+def test_landscape_sample_records_the_automatic_angle(cut_clip):
+    """The synthetic sample is landscape: the automatic value is 70° and recorded as automatic."""
+    clip, d = cut_clip
+    r = _run(clip, d, "fov", settings.Settings())
+    assert r["meta"]["settings"]["camera_hfov_degrees"] == 70.0
+    assert r["meta"]["camera_hfov_auto"] is True
