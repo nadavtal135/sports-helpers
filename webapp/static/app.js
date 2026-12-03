@@ -336,6 +336,21 @@ $("retry").addEventListener("click", () => { show("step-ended", false); startJob
 const restart = () => { leaveTechniqueReview(); history.replaceState(null, "", location.pathname); ["step-ended", "step-results", "step-progress"].forEach((id) => show(id, false)); show("step-sport"); show("step-upload"); if (state.upload) renderSetup(); loadRecent(); };
 $("restart").addEventListener("click", restart);
 $("new-analysis").addEventListener("click", restart);
+
+// Arrow keys step the result video by one frame (or "," and "."), paused. The technique
+// reviews have their own frame-exact stepping buttons, which the keys press.
+document.addEventListener("keydown", (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey || $("step-results").hidden) return;
+  if (e.target.closest && e.target.closest("input, select, textarea, [contenteditable]")) return;
+  const dir = { ArrowLeft: -1, ",": -1, ArrowRight: 1, ".": 1 }[e.key];
+  if (!dir) return;
+  e.preventDefault();
+  if (!$("frame-steps").hidden) { $(dir < 0 ? "previous-frame" : "next-frame").click(); return; }
+  const v = $("result-video"), fps = (state.result && state.result.meta && state.result.meta.analysis_video || {}).fps || 30;
+  if (!v || !v.duration) return;
+  v.pause();
+  v.currentTime = Math.min(v.duration, Math.max(0, v.currentTime + dir / fps));
+});
 $("print-report").addEventListener("click", () => {
   $("print-footer").textContent = `Sports Helpers · ${$("results-title").textContent} · printed ${new Date().toLocaleString()}` +
     (location.hash ? ` · ${location.origin}/${location.hash}` : "");
