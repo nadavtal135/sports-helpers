@@ -37,7 +37,8 @@ STAGES = {
               ("analyze", "Find squat reps", 0.05), ("render", "Render video", 0.40),
               ("export", "Rep exports", 0.05)],
 }
-MAX_UPLOAD_BYTES = int(os.getenv("SPORTS_HELPERS_MAX_UPLOAD_MB", "1024")) * 1024 * 1024
+# 4 GB: a 20-minute phone clip at 1080p is often 2-4 GB. Uploads stream to disk in 1 MB blocks.
+MAX_UPLOAD_BYTES = int(os.getenv("SPORTS_HELPERS_MAX_UPLOAD_MB", "4096")) * 1024 * 1024
 # Longest clip (after trimming) sent for live analysis: a cost guard, since calls are
 # billed per frame. Was 180 s; long clips now go to the pose model in pieces
 # (running.src.pose_chunks). 0 or less: no limit.
