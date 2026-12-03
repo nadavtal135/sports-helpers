@@ -30,13 +30,22 @@ class GatewayProvider:
 
     # ── helpers ──────────────────────────────────────────────────────────────
     def _create(self, attempts: int = 4, **kwargs):
-        from openai import APIStatusError
+        """One gateway call, retried on what passes: a 5xx (the gateway sometimes answers 502
+        under load), 429 rate limiting (longer waits) and a dropped connection. A timeout is
+        not retried: the request may have been processed, and billed, already."""
+        from openai import APIConnectionError, APIStatusError, APITimeoutError
 
         for attempt in range(attempts):
             try:
                 return self._client.chat.completions.create(**kwargs)
-            except APIStatusError as exc:   # the gateway sometimes answers 502 under load
-                if exc.status_code < 500 or attempt == attempts - 1:
+            except APITimeoutError:
+                raise
+            except APIStatusError as exc:
+                if not (exc.status_code >= 500 or exc.status_code == 429) or attempt == attempts - 1:
+                    raise
+                time.sleep((10 if exc.status_code == 429 else 2) * (attempt + 1))
+            except APIConnectionError:
+                if attempt == attempts - 1:
                     raise
                 time.sleep(2 * (attempt + 1))
         raise RuntimeError("unreachable")
