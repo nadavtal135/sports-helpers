@@ -305,6 +305,7 @@ function renderProgress(job) {
   const timing = job.elapsed_s == null ? "" : ` · ${clock(job.elapsed_s)} so far` +
     (job.eta_s == null ? "" : ` · about ${clock(job.eta_s)} left`);
   $("progress-msg").textContent = `${Math.round(job.progress * 100)}% · ${job.message}${timing}`;
+  document.title = `${Math.round(job.progress * 100)}% · Sports Helpers`;   // visible from another tab
   let seen = false;
   $("stage-list").innerHTML = job.stages.map((s) => {
     const active = s.id === job.stage;
@@ -322,6 +323,8 @@ async function pollJob() {
   if (["completed", "failed", "cancelled"].includes(job.status)) {
     clearInterval(state.poll);
     show("step-progress", false);
+    document.title = job.status === "completed" ? "✓ Results ready · Sports Helpers"
+      : job.status === "failed" ? "✗ Analysis failed · Sports Helpers" : "Sports Helpers";
     if (job.status === "completed") return showResults();
     $("ended-title").textContent = job.status === "cancelled" ? "Analysis cancelled" : "Analysis failed";
     $("ended-msg").textContent = job.status === "cancelled" ? job.message : (job.error || job.message);
@@ -337,7 +340,7 @@ $("cancel").addEventListener("click", async () => {
   try { await api(`/api/jobs/${state.job.id}/cancel`, { method: "POST" }); } catch (e) { $("progress-msg").textContent = e.message; }
 });
 $("retry").addEventListener("click", () => { show("step-ended", false); startJob(); });
-const restart = () => { leaveTechniqueReview(); history.replaceState(null, "", location.pathname); ["step-ended", "step-results", "step-progress"].forEach((id) => show(id, false)); show("step-sport"); show("step-upload"); if (state.upload) renderSetup(); loadRecent(); };
+const restart = () => { document.title = "Sports Helpers"; leaveTechniqueReview(); history.replaceState(null, "", location.pathname); ["step-ended", "step-results", "step-progress"].forEach((id) => show(id, false)); show("step-sport"); show("step-upload"); if (state.upload) renderSetup(); loadRecent(); };
 $("restart").addEventListener("click", restart);
 $("new-analysis").addEventListener("click", restart);
 

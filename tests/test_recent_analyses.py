@@ -122,7 +122,9 @@ def test_recent_analyses_on_the_home_screen(fixture_url):
         pw.expect(page.locator("#clip-info")).to_contain_text("running_sample", timeout=90000)
         page.get_by_role("button", name="Analyze", exact=True).click()
         pw.expect(page.locator("#tiles")).to_contain_text("Cadence", timeout=120000)
+        assert page.title() == "✓ Results ready · Sports Helpers"        # seen from another tab
         page.get_by_role("button", name="New analysis").click()
+        assert page.title() == "Sports Helpers"
         recent = page.locator("#recent")
         pw.expect(recent).to_be_visible()
         pw.expect(recent).to_contain_text("Running · running_sample.mp4")
