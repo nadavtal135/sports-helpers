@@ -371,12 +371,25 @@ class Job:
     finished: float | None = None
     trim_start: float = 0.0
     trim_end: float | None = None
+    started: float | None = None    # when a worker took it (queue time excluded)
 
     def public(self) -> dict:
         d = asdict(self)
+        d.update(self.timing())
         d["progress"] = self.progress()
         d["stages"] = [{"id": s, "label": label} for s, label, _ in STAGES[self.sport]]
         return d
+
+    def timing(self, now: float | None = None) -> dict:
+        """``elapsed_s`` since a worker took the job, and while it runs a rough ``eta_s``
+        (time left at the pace so far, once 5% is done); None where unknown."""
+        if self.started is None:
+            return {"elapsed_s": None, "eta_s": None}
+        end = self.finished if self.finished is not None else (now or time.time())
+        elapsed = max(0.0, end - self.started)
+        p = self.progress()
+        eta = elapsed * (1 - p) / p if self.status == "running" and p >= 0.05 else None
+        return {"elapsed_s": round(elapsed, 1), "eta_s": round(eta) if eta is not None else None}
 
     def progress(self) -> float:
         if self.status == "completed":
@@ -572,7 +585,7 @@ class JobManager:
                 if job.status == "queued":
                     self._finish(job, "cancelled", "Cancelled before it started.")
                 return
-            job.status, job.message = "running", "Starting"
+            job.status, job.message, job.started = "running", "Starting", time.time()
             self._save(job)
             env = {k: v for k, v in os.environ.items() if k != "VLMRUN_API_KEY"}
             env.update({"PYTHONUNBUFFERED": "1", "MPLBACKEND": "Agg",

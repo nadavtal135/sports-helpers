@@ -139,3 +139,19 @@ def test_recent_analyses_on_the_home_screen(fixture_url):
         pw.expect(page.locator("#recent")).to_be_hidden()
         assert not errors
         browser.close()
+
+
+def test_progress_reports_elapsed_time_and_a_rough_estimate():
+    job = jobs.Job(id="e" * 32, sport="running", upload_id="u", provider="fixture")
+    assert job.timing() == {"elapsed_s": None, "eta_s": None}            # still queued
+    job.status, job.started, job.stage, job.fraction = "running", 1000.0, "pose", 0.5
+    # running: convert 0.10 + half of pose (0.40) -> 30% done after 60 s -> 140 s left
+    t = job.timing(now=1060.0)
+    assert t["elapsed_s"] == 60.0 and t["eta_s"] == pytest.approx(140, abs=1)
+    job.stage, job.fraction = "convert", 0.2                              # 2%: too early to say
+    assert job.timing(now=1005.0)["eta_s"] is None
+    job.status, job.finished = "completed", 1200.0
+    assert job.timing(now=5000.0) == {"elapsed_s": 200.0, "eta_s": None}
+    assert {"elapsed_s", "eta_s"} <= set(job.public())
+    old = {k: v for k, v in jobs.asdict(job).items() if k != "started"}   # status.json from before
+    assert jobs.Job(**old).started is None

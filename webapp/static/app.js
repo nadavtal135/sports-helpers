@@ -300,7 +300,11 @@ function watchJob() {
 
 function renderProgress(job) {
   $("bar-fill").style.width = `${Math.round(job.progress * 100)}%`;
-  $("progress-msg").textContent = `${Math.round(job.progress * 100)}% · ${job.message}`;
+  const clock = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`
+    : s >= 60 ? `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")} s` : `${Math.round(s)} s`;
+  const timing = job.elapsed_s == null ? "" : ` · ${clock(job.elapsed_s)} so far` +
+    (job.eta_s == null ? "" : ` · about ${clock(job.eta_s)} left`);
+  $("progress-msg").textContent = `${Math.round(job.progress * 100)}% · ${job.message}${timing}`;
   let seen = false;
   $("stage-list").innerHTML = job.stages.map((s) => {
     const active = s.id === job.stage;
