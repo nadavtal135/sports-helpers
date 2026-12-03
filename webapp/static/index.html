@@ -127,7 +127,10 @@
     <div class="results-head">
       <h2><span class="num">5</span> <span id="results-title">Results</span>
         <small class="badge fixture" id="technique-sim" hidden>Synthetic sample · simulated poses</small></h2>
-      <button id="new-analysis" class="secondary">New analysis</button>
+      <div class="row results-actions">
+        <button id="print-report" class="secondary" type="button">Print or save as PDF</button>
+        <button id="new-analysis" class="secondary">New analysis</button>
+      </div>
     </div>
     <div id="sim-banner" class="banner warn" hidden>
       Fixture mode: these results come from <strong>simulated model replies</strong> for the
@@ -196,6 +199,7 @@
     <div id="charts" class="charts"></div>
     <div id="limits" class="limits"></div>
     <p id="run-cost" class="muted small" hidden></p>
+    <p class="print-only small muted" id="print-footer"></p>
     <h3>Downloads</h3>
     <ul id="downloads" class="downloads"></ul>
   </section>

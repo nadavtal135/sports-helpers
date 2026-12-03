@@ -336,11 +336,16 @@ $("retry").addEventListener("click", () => { show("step-ended", false); startJob
 const restart = () => { leaveTechniqueReview(); history.replaceState(null, "", location.pathname); ["step-ended", "step-results", "step-progress"].forEach((id) => show(id, false)); show("step-sport"); show("step-upload"); if (state.upload) renderSetup(); loadRecent(); };
 $("restart").addEventListener("click", restart);
 $("new-analysis").addEventListener("click", restart);
+$("print-report").addEventListener("click", () => {
+  $("print-footer").textContent = `Sports Helpers · ${$("results-title").textContent} · printed ${new Date().toLocaleString()}` +
+    (location.hash ? ` · ${location.origin}/${location.hash}` : "");
+  window.print();
+});
 
 // ── 5. results ──────────────────────────────────────────────────────────────
 async function showResults() {
   let r;
-  try { r = await api(`/api/jobs/${state.job.id}/result`); }
+  try { r = await api(`/api/jobs/${state.job.id}/result`); state.result = r; }
   catch (e) { $("ended-title").textContent = "Could not load results"; $("ended-msg").textContent = e.message; show("step-ended"); return; }
   leaveTechniqueReview();
   const squat = r.sport === "squat", jump = r.sport === "standing_jump", technique = squat || jump;

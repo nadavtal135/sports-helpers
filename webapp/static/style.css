@@ -148,3 +148,19 @@ footer a { color: inherit; }
 .spark path { fill: none; stroke: var(--accent); stroke-width: 2; }
 .spark circle { fill: var(--accent); }
 @media (max-width: 560px) { .progress-row { flex-direction: column; align-items: flex-start; } }
+.results-actions { margin-top: 0; }
+.print-only { display: none; }
+@media print {
+  /* A report for a coach: the summary, tables, charts and notes; no controls or videos. */
+  body { background: #fff; color: #000; font-size: 12px; }
+  .top, .banner, footer, #step-sport, #recent, #progress, #step-upload, #step-setup, #step-progress, #step-ended,
+  .results-actions, #footage-heading, #footage-pair video, #frame-steps, #evidence-choices, #event-help,
+  .review, .add-shot, [data-remove], #targets-panel, #jump-targets, .downloads, #step-results h3:last-of-type { display: none !important; }
+  .card { border: 0; padding: 0; }
+  main { max-width: none; padding: 0; }
+  .results { grid-template-columns: 1fr; }
+  .timeline { max-height: none; overflow: visible; border: 0; }
+  .event, .rep-event, .tile, figure, tr { break-inside: avoid; }
+  .print-only { display: block; }
+  a { color: inherit; text-decoration: none; }
+}
