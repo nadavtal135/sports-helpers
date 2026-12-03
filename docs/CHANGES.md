@@ -23,7 +23,8 @@ Changes since the Standing Jump fixes (PR #16), newest last. Each one has its ow
   median tempo and how much the ascent slowed within each set.
 - **Standing jump:** flight time and added landing bend by attempt, from 6 attempts.
 - **Basketball:** FG% per block of 10 shots, from 20 shots; makes and FG% by estimated
-  distance.
+  distance; form consistency (projected elbow at set and release, motion-to-release time)
+  for makes against misses.
 - **Your progress** on the home screen: one trend per analysis across your own clips
   (`data/history.jsonl`, kept after the clips are cleared).
 
@@ -46,6 +47,11 @@ Changes since the Standing Jump fixes (PR #16), newest last. Each one has its ow
   `SPORTS_HELPERS_KEEP_DAYS` (default 7; `0` keeps them) sets how long they are kept.
 - **Print or save as PDF:** the results as a report, without controls or videos.
 - **Arrow keys** step the result video one frame.
+- **Progress** shows the time so far and a rough time left, also in the browser tab's title
+  ("✓ Results ready" when done), so a long job can run in a background tab.
 - **Updates:** the launcher says when `main` has newer changes than this folder;
   `update.bat` / `update.sh` switch the folder to the latest `main` (they stop if you
   have local edits).
+- **FFmpeg on Windows:** if it is missing, the launcher offers to install it with winget and
+  uses it straight away.
+- **Troubleshooting** in the README for the problems seen so far.
