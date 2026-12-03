@@ -195,7 +195,7 @@ $("use-sample").addEventListener("click", async () => {
   catch (e) { uploadStatus(`Could not prepare the sample: ${e.message}`, "error"); }
 });
 
-function setUpload(u) { state.upload = u; renderSetup(); }
+function setUpload(u) { state.upload = u; state.carrySettings = null; renderSetup(); }
 
 // ── 3. setup ────────────────────────────────────────────────────────────────
 function renderSetup() {
@@ -264,6 +264,7 @@ $("change-clip").addEventListener("click", () => {
 $("start").addEventListener("click", () => {
   const settings = {};
   new FormData($("settings")).forEach((v, k) => { settings[k] = v; });
+  Object.assign(settings, state.carrySettings || {});   // e.g. a rim fixed by hand, not on the form
   const end = parseFloat($("trim-end").value);
   state.lastRequest = {
     upload_id: state.upload.id, sport: state.sport, settings,
@@ -340,7 +341,7 @@ $("cancel").addEventListener("click", async () => {
   try { await api(`/api/jobs/${state.job.id}/cancel`, { method: "POST" }); } catch (e) { $("progress-msg").textContent = e.message; }
 });
 $("retry").addEventListener("click", () => { show("step-ended", false); startJob(); });
-const restart = () => { document.title = "Sports Helpers"; leaveTechniqueReview(); history.replaceState(null, "", location.pathname); ["step-ended", "step-results", "step-progress"].forEach((id) => show(id, false)); show("step-sport"); show("step-upload"); if (state.upload) renderSetup(); loadRecent(); };
+const restart = () => { document.title = "Sports Helpers"; state.carrySettings = null; leaveTechniqueReview(); history.replaceState(null, "", location.pathname); ["step-ended", "step-results", "step-progress"].forEach((id) => show(id, false)); show("step-sport"); show("step-upload"); if (state.upload) renderSetup(); loadRecent(); };
 $("restart").addEventListener("click", restart);
 $("new-analysis").addEventListener("click", restart);
 
@@ -358,6 +359,33 @@ document.addEventListener("keydown", (e) => {
   v.pause();
   v.currentTime = Math.min(v.duration, Math.max(0, v.currentTime + dir / fps));
 });
+// Back to the setup screen with the same clip, trim and settings, to change something and
+// analyze again (replies already received are reused from the cache).
+$("reanalyze").addEventListener("click", async () => {
+  let spec;
+  try { spec = await api(`/api/jobs/${state.job.id}/spec`); } catch (err) { alert(err.message); return; }
+  if (!spec.upload) { alert("The original upload is no longer kept on this computer. Upload the clip again."); return; }
+  leaveTechniqueReview();
+  history.replaceState(null, "", location.pathname);
+  document.title = "Sports Helpers";
+  ["step-ended", "step-results", "step-progress"].forEach((id) => show(id, false));
+  state.sport = spec.sport;
+  document.querySelectorAll(".sport").forEach((b) => b.classList.toggle("selected", b.dataset.sport === state.sport));
+  show("step-sport"); show("step-upload");
+  state.upload = spec.upload;
+  renderSetup();
+  const fields = state.config.sports[state.sport].fields;
+  state.carrySettings = Object.fromEntries(Object.entries(spec.settings).filter(([k]) => fields[k] && fields[k].hidden));
+  for (const [k, v] of Object.entries(spec.settings)) {
+    const el = $("settings").elements[k];
+    if (el) el.value = v ?? "";
+  }
+  $("trim-start").value = spec.trim_start || 0;
+  if (spec.trim_end != null) $("trim-end").value = spec.trim_end;
+  updateTrim();
+  $("step-setup").scrollIntoView({ behavior: "smooth" });
+});
+
 $("print-report").addEventListener("click", () => {
   $("print-footer").textContent = `Sports Helpers · ${$("results-title").textContent} · printed ${new Date().toLocaleString()}` +
     (location.hash ? ` · ${location.origin}/${location.hash}` : "");

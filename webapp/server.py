@@ -112,6 +112,23 @@ async def create_job(request: Request):
     return job.public()
 
 
+@app.get("/api/jobs/{job_id}/spec")
+def job_spec(job_id: str):
+    """What a job was asked: its upload (None once swept), settings and trim, so the setup
+    screen can be filled in again to analyze the same clip with other settings."""
+    import json as _json
+
+    job = _job(job_id)
+    try:
+        spec = _json.loads((manager.folder(job_id) / "job.json").read_text())
+    except (OSError, ValueError):
+        spec = {}
+    record = jobs.get_upload(job.upload_id)
+    return {"sport": job.sport, "upload": _public_upload(record) if record else None,
+            "settings": spec.get("settings") or {}, "trim_start": job.trim_start,
+            "trim_end": job.trim_end}
+
+
 @app.post("/api/jobs/{job_id}/rerun")
 async def rerun_job(job_id: str, request: Request):
     """Analyze the same upload again, with the same trim and settings plus *settings* from

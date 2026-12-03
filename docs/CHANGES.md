@@ -45,6 +45,8 @@ Changes since the Standing Jump fixes (PR #16), newest last. Each one has its ow
 
 - **Recent analyses** on the home screen: open or delete earlier results.
   `SPORTS_HELPERS_KEEP_DAYS` (default 7; `0` keeps them) sets how long they are kept.
+- **Change settings and analyze again:** back to the setup screen with the same clip, trim
+  and settings (a rim fixed by hand is kept); cached replies are reused.
 - **Print or save as PDF:** the results as a report, without controls or videos.
 - **Arrow keys** step the result video one frame.
 - **Progress** shows the time so far and a rough time left, also in the browser tab's title

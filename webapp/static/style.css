@@ -170,7 +170,7 @@ footer a { color: inherit; }
 .rim-stage circle { fill: #ffd43b; stroke: #000; stroke-width: 1; }
 .rim-stage ellipse { fill: none; stroke: #ff922b; stroke-width: 2; }
 .rim-stage line { stroke: #fff; stroke-width: 1.5; }
-@media print { #rim-picker, #fix-rim { display: none !important; } }
+@media print { #rim-picker, #fix-rim, #reanalyze { display: none !important; } }
 .charts .rim-stage svg { background: none; border: 0; border-radius: 0; height: 100%; }
 .charts .rim-stage img { width: auto; max-width: 100%; }
 /* Summary tables under the charts: label column left, numbers right, a readable width. */
