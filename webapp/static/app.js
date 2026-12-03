@@ -494,6 +494,17 @@ function renderRunning(r, file, seek) {
   }</tbody></table><p class="muted small" style="padding:6px 10px">— = not measured (cut off by a tracking gap or the clip end, or not fully observed).</p>`;
   $("timeline").querySelectorAll("tr[data-t]").forEach((el) => el.addEventListener("click", () => seek(parseFloat(el.dataset.t))));
   $("charts").innerHTML = `<figure class="wide">${clearanceSvg(r)}<figcaption>Ankle clearance in leg lengths. Triangles mark detected strikes; grey bands are tracking gaps, which are left as gaps rather than interpolated. Click to jump the video.</figcaption></figure>`;
+  if (r.windows && r.windows.length) {
+    const ws = r.windows_summary;
+    const drift = ws ? `Cadence went from ${fmt(ws.first_spm, 0)} to ${fmt(ws.last_spm, 0)} spm (${ws.change_spm >= 0 ? "+" : ""}${fmt(ws.change_spm, 0)}) between the first and the last measured ${fmt(ws.window_s, 0)} s window.` : "";
+    $("charts").insertAdjacentHTML("beforeend", `<figure class="wide" id="cadence-windows"><table class="steps">
+      <thead><tr><th>Window</th><th>From</th><th>Cadence</th><th>Strides</th><th>Contact (proxy)</th></tr></thead>
+      <tbody>${r.windows.map((w, i) => `<tr data-t="${w.start_s}"><td>${i + 1}</td><td>${fmt(w.start_s, 0)}–${fmt(w.end_s, 0)} s</td>
+        <td>${w.cadence_spm === null ? "not measured" : `${fmt(w.cadence_spm, 0)} spm`}</td><td>${w.strides}</td>
+        <td>${w.contact_s === null ? "—" : fmt(w.contact_s, 3, " s")}</td></tr>`).join("")}</tbody></table>
+      <figcaption>Cadence over time: 120 ÷ mean same-foot stride within each window. A window with fewer than 3 strides (a pause or a tracking gap) is not measured. ${drift} Click a row to jump the video.</figcaption></figure>`);
+    $("cadence-windows").querySelectorAll("tr[data-t]").forEach((tr) => tr.addEventListener("click", () => seek(parseFloat(tr.dataset.t))));
+  }
   const svg = $("charts").querySelector("svg");
   svg.addEventListener("click", (e) => {
     const box = svg.getBoundingClientRect(), x = (e.clientX - box.left) / box.width * 1000;

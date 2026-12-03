@@ -77,7 +77,7 @@ In the sample, select the landing comparison to see the deepest landing frames f
 
 **Basketball**: `basketball_annotated.mp4` (pose, ball trail, rim lit green/red/amber per verdict, and a running scoreboard: makes, misses, unknown, FG% with its denominator) · `shot_chart.png` (estimated spots) · `ball_paths.png` (each ball path against the rim line) · `shots.csv` (one row per shot, including the evidence behind each call) · `frames.csv` · `analysis.json`.
 
-**Running**: `running_annotated.mp4` (pose, strike flashes, live cadence, tracking-gap notice) · `clearance.png` · `steps.csv` · `frames.csv` (includes per-frame `observed` flags) · `gait.json` (summary, quality counters, per-frame series) · `summary.txt`.
+**Running**: `running_annotated.mp4` (pose, strike flashes, live cadence, tracking-gap notice) · `clearance.png` · `steps.csv` · `frames.csv` (includes per-frame `observed` flags) · `gait.json` (summary, quality counters, per-frame series) · `summary.txt` · `cadence_windows.csv` (clips of 90 s or more: cadence and contact per 30 s window, or per minute from 3 minutes, also shown under the chart with the drift between the first and last window).
 
 **Squat Analysis** produces frame-aligned `squat_clean.mp4` and `squat_annotated.mp4` renditions. The annotated video highlights the measured side and shows phase and completed count. `reps.csv` and `reps.json` contain one row per detected attempt or uncertain interval, its status, review bounds, available landmarks and metrics. The JSON includes the default technique observations and their evidence frames. The results screen also offers the current personal target review as a JSON download. Unavailable numeric measurements are blank in CSV and null in JSON.
 

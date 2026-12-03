@@ -63,11 +63,24 @@ def run(source: Path, out_dir: Path, *, settings: Settings, gateway: Gateway, pr
             "signal": gait.signal_config(settings), "seconds": round(time.perf_counter() - t_start, 2)}
     files = write_exports(analysis, out_dir, offset=offset, meta=meta, notices=notices,
                           video_seconds=info.duration)
+    rows = [_step_row(s, offset, fps) for s in analysis.steps]
+    start_s = offset / fps
+    windows = cadence_windows(rows, start_s, start_s + n / fps)
+    if windows:
+        with (out_dir / "cadence_windows.csv").open("w", newline="") as fh:
+            out = csv.writer(fh)
+            out.writerow(["start_s", "end_s", "steps", "strides", "cadence_spm", "contact_proxy_s"])
+            for w in windows:
+                out.writerow([w["start_s"], w["end_s"], w["steps"], w["strides"],
+                              "" if w["cadence_spm"] is None else w["cadence_spm"],
+                              "" if w["contact_s"] is None else w["contact_s"]])
+        files.append("cadence_windows.csv")
     shutil.rmtree(tmp, ignore_errors=True)
     progress("export", 1.0, "Done")
     summary = analysis.summary()
     summary.pop("steps_detail", None)
     return {"sport": "running", "summary": summary, "warnings": notices,
+            "windows": windows, "windows_summary": windows_summary(windows),
             "files": ["running_annotated.mp4", "clearance.png", *files],
             "steps": [_step_row(s, offset, fps) for s in analysis.steps],
             "chart": chart_data(analysis, offset),
@@ -135,6 +148,55 @@ def chart_data(a: gait.GaitAnalysis, offset: int, max_points: int = 1500) -> dic
             "clearance": {f: series(a.clearance[f]) for f in gait.FEET},
             "cadence": series(a.cadence_live),
             "contact_level": round(a.contact_level, 4)}
+
+
+def window_seconds(duration_s: float) -> float | None:
+    """The window for cadence over time: 60 s from a 3-minute clip, 30 s from 90 s,
+    none for shorter clips (the overall figures say it all)."""
+    if duration_s >= 180:
+        return 60.0
+    if duration_s >= 90:
+        return 30.0
+    return None
+
+
+def cadence_windows(rows: list[dict], start_s: float, end_s: float, *, min_strides: int = 3) -> list[dict]:
+    """Cadence and contact per fixed window of a long clip, from the step rows.
+
+    Each same-foot stride counts in the window holding its mid-stance; cadence is
+    120 / mean stride there, the same rule as the overall figure, and is left out
+    (None) with fewer than *min_strides* strides (a pause, a tracking gap). Times are
+    seconds in the original clip."""
+    width = window_seconds(end_s - start_s)
+    if width is None:
+        return []
+    out = []
+    w0 = start_s
+    while w0 < end_s - 1e-6:
+        w1 = min(end_s, w0 + width)
+        inside = [r for r in rows if r.get("mid_stance") is not None and w0 <= r["mid_stance"] < w1]
+        strides = [r["stride_seconds"] for r in inside if r.get("stride_seconds")]
+        contact = [r["contact_seconds"] for r in inside if r.get("contact_seconds")]
+        cadence = round(120.0 / float(np.mean(strides)), 1) if len(strides) >= min_strides else None
+        out.append({"start_s": round(w0, 2), "end_s": round(w1, 2), "steps": len(inside),
+                    "strides": len(strides), "cadence_spm": cadence,
+                    "contact_s": round(float(np.mean(contact)), 3) if contact else None})
+        w0 = w1
+    # A short tail (under half a window) is too little to compare: it is left out.
+    if len(out) >= 2 and out[-1]["end_s"] - out[-1]["start_s"] < width / 2:
+        out.pop()
+    return out
+
+
+def windows_summary(windows: list[dict]) -> dict | None:
+    """First vs last measured window: how much the cadence drifted over the clip."""
+    measured = [w for w in windows if w["cadence_spm"] is not None]
+    if len(measured) < 2:
+        return None
+    first, last = measured[0], measured[-1]
+    return {"first_spm": first["cadence_spm"], "last_spm": last["cadence_spm"],
+            "change_spm": round(last["cadence_spm"] - first["cadence_spm"], 1),
+            "window_s": round(first["end_s"] - first["start_s"], 1)}
 
 
 def write_exports(a: gait.GaitAnalysis, out_dir: Path, *, offset: int, meta: dict,
