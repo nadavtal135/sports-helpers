@@ -47,10 +47,49 @@ def check_python() -> None:
     print(f"[ok] Python {platform.python_version()}")
 
 
+def _ffmpeg_missing() -> list[str]:
+    return [tool for tool in ("ffmpeg", "ffprobe") if not shutil.which(tool)]
+
+
+def _winget_ffmpeg_dirs() -> list[Path]:
+    """Where winget puts FFmpeg, for this process: a fresh install is not on this window's PATH."""
+    local = Path(os.environ.get("LOCALAPPDATA", ""))
+    dirs = [local / "Microsoft" / "WinGet" / "Links"]
+    packages = local / "Microsoft" / "WinGet" / "Packages"
+    if packages.is_dir():
+        dirs += sorted(packages.glob("Gyan.FFmpeg*/*/bin"))
+    return [d for d in dirs if (d / "ffmpeg.exe").is_file()]
+
+
+def offer_ffmpeg_install(ask=input, run=subprocess.call) -> bool:
+    """On Windows with winget: offer to install FFmpeg, then use it without reopening the
+    window. True when ffmpeg and ffprobe are found afterwards. Always asks first: it
+    installs system software."""
+    if platform.system() != "Windows" or not shutil.which("winget"):
+        return False
+    try:
+        answer = ask("     Install FFmpeg now with winget (Gyan.FFmpeg)? [Y/n] ").strip().lower()
+    except EOFError:
+        return False
+    if answer not in ("", "y", "yes"):
+        return False
+    cmd = ["winget", "install", "--id", "Gyan.FFmpeg", "-e", "--accept-source-agreements",
+           "--accept-package-agreements"]
+    print("     " + " ".join(cmd))
+    run(cmd)
+    for d in _winget_ffmpeg_dirs():
+        os.environ["PATH"] = str(d) + os.pathsep + os.environ.get("PATH", "")
+    return not _ffmpeg_missing()
+
+
 def check_ffmpeg() -> None:
-    missing = [tool for tool in ("ffmpeg", "ffprobe") if not shutil.which(tool)]
+    missing = _ffmpeg_missing()
     if not missing:
         print("[ok] FFmpeg found")
+        return
+    print(f"[..] {' and '.join(missing)} not found on PATH.")
+    if offer_ffmpeg_install():
+        print("[ok] FFmpeg installed")
         return
     hint = {
         "Windows": "Open PowerShell and run:  winget install Gyan.FFmpeg\n"

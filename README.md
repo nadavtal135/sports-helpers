@@ -18,7 +18,7 @@ You need Python 3.11+ and **FFmpeg**. Install FFmpeg with `winget install Gyan.F
 - **Windows:** double-click `start.bat`.
 - **macOS/Linux:** run `./start.sh`.
 
-The first run creates `.venv` and installs the packages. The launcher (`run.py`) then checks Python, FFmpeg and the packages, picks a free port starting at 8000, and opens your browser. If something is missing, it says exactly what to install.
+The first run creates `.venv` and installs the packages. The launcher (`run.py`) then checks Python, FFmpeg and the packages, picks a free port starting at 8000, and opens your browser. If something is missing, it says exactly what to install; on Windows it offers to install FFmpeg with winget and uses it straight away.
 
 On start the launcher prints the version it runs and the analyses it offers, and says when `main` has newer changes than this folder (skipped offline; `--no-update-check` turns it off). **To update**, close the app and double-click `update.bat` (Windows) or run `./update.sh`: it switches the folder to the latest `main`, and stops without changing anything if you have local edits.
 

@@ -4,6 +4,7 @@ Running an out-of-date copy hid Standing Jump Analysis from a user; the launcher
 checks origin/main on start (silently skipped offline) and update.bat / update.sh
 switch the folder to the latest main."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -74,3 +75,48 @@ def test_update_sh_switches_an_old_copy_to_the_latest_main(tmp_path):
     assert git(user, "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
     assert (user / "app.txt").read_text() == "v2 with standing jump\n"
     assert "Updated. Now on:" in done.stdout
+
+
+# ── FFmpeg on Windows: offer the winget install instead of only printing it ───
+
+def _windows(monkeypatch, tmp_path, *, winget=True):
+    monkeypatch.setattr(run.platform, "system", lambda: "Windows")
+    real_which = shutil.which
+    monkeypatch.setattr(run.shutil, "which", lambda name, *a, **k: (
+        "C:/winget.exe" if name == "winget" and winget else None if name == "winget" else real_which(name, *a, **k)))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("PATH", os.environ.get("PATH", ""))   # restored after the test
+
+
+def test_ffmpeg_install_is_offered_and_used_without_reopening(monkeypatch, tmp_path):
+    _windows(monkeypatch, tmp_path)
+    links = tmp_path / "Microsoft" / "WinGet" / "Links"
+    calls = []
+
+    def fake_winget(cmd):
+        calls.append(cmd)
+        links.mkdir(parents=True)
+        (links / "ffmpeg.exe").write_text("")
+        return 0
+
+    monkeypatch.setattr(run, "_ffmpeg_missing", lambda: [] if links.is_dir() else ["ffmpeg"])
+    assert run.offer_ffmpeg_install(ask=lambda _q: "", run=fake_winget) is True
+    assert calls and calls[0][:4] == ["winget", "install", "--id", "Gyan.FFmpeg"]
+    assert str(links) in os.environ["PATH"].split(os.pathsep)
+
+
+def test_ffmpeg_install_needs_a_yes(monkeypatch, tmp_path):
+    _windows(monkeypatch, tmp_path)
+    ran = []
+    assert run.offer_ffmpeg_install(ask=lambda _q: "n", run=ran.append) is False and ran == []
+
+    def closed(_q):
+        raise EOFError
+    assert run.offer_ffmpeg_install(ask=closed, run=ran.append) is False and ran == []
+
+
+def test_no_offer_without_winget_or_off_windows(monkeypatch, tmp_path):
+    asked = []
+    assert run.offer_ffmpeg_install(ask=asked.append) is False and asked == []   # this is Linux
+    _windows(monkeypatch, tmp_path, winget=False)
+    assert run.offer_ffmpeg_install(ask=asked.append) is False and asked == []
