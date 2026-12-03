@@ -101,6 +101,101 @@ def cost_estimate(sport: str, clip_seconds: float, *, recent: int = 10) -> dict 
     return {"usd": round(rate * clip_seconds, 3), "runs": len(rates), "per_minute": round(rate * 60, 3)}
 
 
+HISTORY_LOG = "history.jsonl"
+# The trend line shown per analysis: (key in the metrics, label, unit, decimals).
+TREND = {"basketball": ("fg_pct", "FG%", "%", 0), "running": ("cadence_spm", "Cadence", " spm", 0),
+         "squat": ("completed_reps", "Completed reps", "", 0),
+         "standing_jump": ("flight_time_s", "Flight time (median)", " s", 2)}
+
+
+def _median(values):
+    values = sorted(v for v in values if v is not None)
+    if not values:
+        return None
+    mid = len(values) // 2
+    return values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+
+
+def history_metrics(sport: str, result: dict | None) -> dict:
+    """The few numbers kept per analysis to show progress over time (values may be None)."""
+    if not result:
+        return {}
+    if sport == "basketball":
+        s = result.get("stats") or {}
+        fg = s.get("fg_pct")
+        return {"attempts": s.get("attempts"), "makes": s.get("makes"), "misses": s.get("misses"),
+                "fg_pct": round(fg * 100, 1) if fg is not None else None}
+    if sport == "running":
+        s = result.get("summary") or {}
+        return {"cadence_spm": s.get("cadence_spm"), "mean_step_s": s.get("mean_step_seconds"),
+                "steps": s.get("steps")}
+    if sport == "squat":
+        done = [r for r in result.get("reps") or [] if r.get("status") == "completed"]
+        lean = _median(r.get("torso_lean_at_bottom_deg") for r in done)
+        return {"completed_reps": len(done),
+                "torso_lean_deg": round(lean, 1) if lean is not None else None,
+                "descent_s": _median(r.get("descent_s") for r in done),
+                "ascent_s": _median(r.get("ascent_s") for r in done)}
+    if sport == "standing_jump":
+        attempts = result.get("attempts") or []
+        flight = _median((a.get("metrics") or {}).get("flight_time_estimate_s") for a in attempts)
+        bend = _median((a.get("metrics") or {}).get("landing_bend_deg") for a in attempts)
+        return {"attempts": len(attempts),
+                "flight_time_s": round(flight, 3) if flight is not None else None,
+                "landing_bend_deg": round(bend, 1) if bend is not None else None}
+    return {}
+
+
+def record_history(job: "Job", result: dict | None, filename: str | None) -> None:
+    """Remember a finished analysis's key numbers in data/history.jsonl. Unlike the job
+    folders this is never swept, so progress stays visible after the clips are gone.
+    Fixture runs (the synthetic samples) are not real sessions and are not recorded."""
+    if job.provider == "fixture":
+        return
+    metrics = history_metrics(job.sport, result)
+    if not metrics:
+        return
+    line = json.dumps({"job": job.id, "sport": job.sport, "at": job.created, "filename": filename,
+                       "metrics": metrics})
+    try:
+        with (data_dir() / HISTORY_LOG).open("a") as fh:
+            fh.write(line + "\n")
+    except OSError:
+        pass
+
+
+def forget_history(job_id: str) -> None:
+    """Remove one analysis from the progress history (when the owner deletes it)."""
+    path = data_dir() / HISTORY_LOG
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return
+    keep = [line for line in lines if f'"job": "{job_id}"' not in line]
+    if len(keep) != len(lines):
+        tmp = path.with_name(path.name + ".partial")
+        tmp.write_text("".join(line + "\n" for line in keep))
+        tmp.replace(path)
+
+
+def history(sport: str | None = None, limit: int = 50) -> dict:
+    """``{sport: [rows oldest first]}`` from data/history.jsonl, at most *limit* per sport."""
+    try:
+        lines = (data_dir() / HISTORY_LOG).read_text().splitlines()
+    except OSError:
+        return {}
+    out: dict[str, list] = {}
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if sport and row.get("sport") != sport:
+            continue
+        out.setdefault(row.get("sport"), []).append(row)
+    return {s: sorted(rows, key=lambda r: r.get("at") or 0)[-limit:] for s, rows in out.items()}
+
+
 def headline(sport: str, result: dict | None) -> str:
     """A one-line summary of a finished analysis, for the list of recent analyses."""
     if not result:
@@ -424,6 +519,7 @@ class JobManager:
         with self.lock:
             self.jobs.pop(job_id, None)
         shutil.rmtree(self.folder(job_id), ignore_errors=True)
+        forget_history(job_id)
 
     def folder(self, job_id: str) -> Path:
         return self.jobs_dir() / job_id
@@ -454,6 +550,12 @@ class JobManager:
         out = self.folder(job.id) / "output"
         if status != "completed":
             shutil.rmtree(out, ignore_errors=True)   # nothing half-written is offered for download
+
+    def _filename(self, job: Job) -> str | None:
+        try:
+            return json.loads((self.folder(job.id) / "job.json").read_text())["upload"]["filename"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
     def _clip_seconds(self, job: Job) -> float | None:
         try:
@@ -509,8 +611,10 @@ class JobManager:
                 self._finish(job, "cancelled", "Cancelled. Partial outputs were deleted.")
             elif final and final.get("type") == "done" and proc.returncode == 0:
                 self._finish(job, "completed", "Analysis complete")
+                result = self.result(job.id)
                 if job.provider == "vlmrun":
-                    record_cost(job.sport, self._clip_seconds(job), result_cost(self.result(job.id)))
+                    record_cost(job.sport, self._clip_seconds(job), result_cost(result))
+                record_history(job, result, self._filename(job))
             elif final and final.get("type") == "error":
                 msg = final.get("message", "Analysis failed")
                 self._finish(job, "failed", "Analysis failed", msg.replace(key, "[redacted]") if key else msg)

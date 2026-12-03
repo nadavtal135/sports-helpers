@@ -125,7 +125,11 @@ def _core(sport, r):
     if sport == "running":
         return r["summary"]
     if sport == "squat":
-        return [(a["rep"], a["status"], a.get("depth"), a.get("torso_lean_deg")) for a in r["reps"]]
+        keys = ("rep", "status", "depth_2d", "torso_lean_at_bottom_deg", "descent_s", "ascent_s",
+                "bottom_hip_minus_knee_leg_lengths")
+        rows = [tuple(a[k] for k in keys) for a in r["reps"]]
+        assert rows and all(row[3] is not None for row in rows if row[1] == "completed")
+        return rows
     return [(a["attempt"], a["frames"], a["metrics"]) for a in r["attempts"]]
 
 

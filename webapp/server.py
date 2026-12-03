@@ -119,6 +119,17 @@ def _job(job_id: str):
     return job
 
 
+@app.get("/api/history")
+def progress_history(sport: str | None = None):
+    """Each analysis's key numbers over time (never swept), with the trend shown per sport."""
+    if sport is not None and sport not in jobs.STAGES:
+        raise HTTPException(404, "unknown sport")
+    return {"history": jobs.history(sport),
+            "trend": {s: {"key": k, "label": label, "unit": unit, "decimals": d}
+                      for s, (k, label, unit, d) in jobs.TREND.items()},
+            "names": jobs.SPORT_NAMES}
+
+
 @app.get("/api/estimate")
 def estimate(sport: str, seconds: float):
     """A rough model-cost estimate for a live run, from this computer's earlier billed runs."""

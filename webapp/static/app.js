@@ -49,8 +49,39 @@ async function boot() {
   await loadRecent();
 }
 
+// ── progress: one trend line per analysis, from data/history.jsonl ─────────────
+function sparkline(values, w = 220, h = 44) {
+  const pts = values.map((v, i) => [i, v]).filter(([, v]) => v !== null && v !== undefined);
+  if (pts.length < 2) return "";
+  const ys = pts.map(([, v]) => v), lo = Math.min(...ys), hi = Math.max(...ys), span = hi - lo || 1;
+  const X = (i) => 4 + (i / (values.length - 1)) * (w - 8), Y = (v) => h - 4 - ((v - lo) / span) * (h - 8);
+  const d = pts.map(([i, v], k) => `${k ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const dots = pts.map(([i, v]) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.5"></circle>`).join("");
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="trend"><path d="${d}"></path>${dots}</svg>`;
+}
+
+async function loadProgress() {
+  let data;
+  try { data = await api("/api/history"); } catch { return; }
+  const rows = Object.entries(data.history).filter(([s, list]) => data.trend[s] && list.length >= 2);
+  show("progress", rows.length > 0);
+  $("progress-list").innerHTML = rows.map(([sport, list]) => {
+    const t = data.trend[sport];
+    const values = list.map((r) => r.metrics[t.key]);
+    const known = values.filter((v) => v !== null && v !== undefined);
+    const last = known[known.length - 1], first = known[0];
+    const change = known.length >= 2 ? last - first : null;
+    const val = (v) => v === undefined || v === null ? "—" : `${Number(v).toFixed(t.decimals)}${t.unit}`;
+    const diff = (v) => `${v >= 0 ? "+" : ""}${Number(v).toFixed(t.decimals)}${t.unit === "%" ? " pts" : t.unit}`;
+    return `<div class="progress-row"><div><strong>${esc(data.names[sport] || sport)}</strong> · ${esc(t.label)}
+        <div class="small muted">${list.length} analyses · latest ${val(last)}${change === null ? "" : ` · ${diff(change)} since the first`}</div></div>
+      ${sparkline(values)}</div>`;
+  }).join("");
+}
+
 // ── recent analyses: reopen or delete earlier results ─────────────────────────
 async function loadRecent() {
+  loadProgress();
   let data;
   try { data = await api("/api/jobs?limit=20"); } catch { return; }
   const list = data.jobs.filter((j) => j.status !== "queued" && j.status !== "running");

@@ -142,3 +142,9 @@ footer a { color: inherit; }
 .recent-list li { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .recent-list li:last-child { border-bottom: 0; }
 .recent-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.progress-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.progress-row:last-child { border-bottom: 0; }
+.spark { flex-shrink: 0; }
+.spark path { fill: none; stroke: var(--accent); stroke-width: 2; }
+.spark circle { fill: var(--accent); }
+@media (max-width: 560px) { .progress-row { flex-direction: column; align-items: flex-start; } }
