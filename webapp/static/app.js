@@ -464,6 +464,23 @@ function openRimPicker(r, frameFile) {
   box.scrollIntoView({ behavior: "smooth" });
 }
 
+// Makes and FG% by estimated distance (court spots are estimates from one camera).
+function shotZones(shots) {
+  const counted = shots.filter((s) => s.result !== "not_a_shot" && !s.added && (s.counted !== false || ["make", "miss"].includes(s.reviewed)));
+  const zones = [["Under 3 m", (s) => s.distance_m_estimate < 3], ["3–5 m", (s) => s.distance_m_estimate < 5],
+    ["5 m to the arc", () => true]];
+  const rows = [["Threes", []], ...zones.map(([name]) => [name, []]), ["No court spot", []]];
+  for (const s of counted) {
+    if (s.distance_m_estimate === null || s.distance_m_estimate === undefined) { rows[rows.length - 1][1].push(s); continue; }
+    if (s.three_point_estimate) { rows[0][1].push(s); continue; }
+    const i = zones.findIndex(([, test]) => test(s));
+    rows[1 + i][1].push(s);
+  }
+  return rows.filter(([, list]) => list.length).map(([name, list]) => ({ name, shots: list.length,
+    makes: list.filter((s) => s.result === "make").length,
+    judged: list.filter((s) => s.result === "make" || s.result === "miss").length }));
+}
+
 // FG% per block of 10 counted shots, in time order, for long sessions (20+ shots).
 function shotBlocks(shots, size = 10) {
   const counted = shots.filter((s) => s.result !== "not_a_shot" && (s.counted !== false || ["make", "miss"].includes(s.reviewed)))
@@ -568,10 +585,14 @@ function renderBasketball(r, file, seek) {
     } catch (err) { alert(`Could not save your call: ${err.message}`); sel.disabled = false; }
   }));
   const blocks = shotBlocks(r.shots);
+  const zones = shotZones(r.shots);
   const chart = file("shot_chart.png"), paths = file("ball_paths.png"), rim = file("hoop_check.png");
   $("charts").innerHTML =
     (chart ? `<figure><img src="${chart.url}?inline=1" alt="Shot chart"><figcaption>Shot chart. Locations are <strong>estimates</strong> from a single camera, scaled by the shooter height and field-of-view settings. Hollow amber = unknown.</figcaption></figure>` : "") +
     (paths ? `<figure><img src="${paths.url}?inline=1" alt="Ball paths at the hoop"><figcaption>Every tracked ball path against the rim line: what each call was read from.</figcaption></figure>` : "") +
+    (zones.length > 1 ? `<figure class="wide" id="shot-zones"><table class="steps"><thead><tr><th>Distance (estimate)</th><th>Shots</th><th>Makes</th><th>Judged</th><th>FG%</th></tr></thead>
+      <tbody>${zones.map((z) => `<tr><td>${esc(z.name)}</td><td>${z.shots}</td><td>${z.makes}</td><td>${z.judged}</td><td>${z.judged ? `${Math.round(100 * z.makes / z.judged)}%` : "—"}</td></tr>`).join("")}</tbody></table>
+      <figcaption>By distance: from each shot's estimated court spot (one camera, scaled by the shooter height and field of view), so treat the bands as rough. Shots you added have no court spot and are not listed here.</figcaption></figure>` : "") +
     (blocks.length ? `<figure class="wide" id="shot-blocks"><table class="steps"><thead><tr><th>Shots</th><th>Time</th><th>Makes</th><th>Judged</th><th>FG%</th></tr></thead>
       <tbody>${blocks.map((b) => `<tr data-t="${b.start}"><td>${b.first}–${b.last}</td><td>${fmt(b.start, 0)}–${fmt(b.end, 0)} s</td><td>${b.makes}</td><td>${b.judged}</td>
         <td>${b.judged ? `${Math.round(100 * b.makes / b.judged)}%` : "—"}</td></tr>`).join("")}</tbody></table>
