@@ -54,6 +54,53 @@ SPORT_NAMES = {"basketball": "Basketball", "running": "Running", "squat": "Squat
                "standing_jump": "Standing Jump Analysis"}
 
 
+COST_LOG = "costs.jsonl"
+
+
+def result_cost(result: dict | None) -> float | None:
+    """The model cost of one analysis in USD, from its result (None if not recorded)."""
+    cost = ((result or {}).get("meta") or {}).get("cost_usd")
+    if isinstance(cost, dict):
+        cost = cost.get("total")
+    try:
+        return float(cost) if cost is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def record_cost(sport: str, clip_seconds: float | None, cost: float | None) -> None:
+    """Log a live run's cost (data/costs.jsonl) for later estimates. Runs answered from
+    the cache cost nothing and say nothing about price, so they are not logged."""
+    if not cost or cost <= 0 or not clip_seconds or clip_seconds <= 0:
+        return
+    line = json.dumps({"sport": sport, "clip_seconds": round(clip_seconds, 2),
+                       "cost_usd": round(cost, 6), "at": time.time()})
+    try:
+        with (data_dir() / COST_LOG).open("a") as fh:
+            fh.write(line + "\n")
+    except OSError:
+        pass
+
+
+def cost_estimate(sport: str, clip_seconds: float, *, recent: int = 10) -> dict | None:
+    """``{"usd", "runs", "per_minute"}`` for a live run of *clip_seconds*, from the median cost
+    per clip-second of this computer's last *recent* billed runs of *sport*; None without any.
+    Pose cost grows with the clip's frames; basketball adds a few calls per shot, so it is
+    a rough guide, not a quote."""
+    path = data_dir() / COST_LOG
+    try:
+        rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    except (OSError, ValueError):
+        return None
+    rates = [r["cost_usd"] / r["clip_seconds"] for r in rows
+             if r.get("sport") == sport and r.get("clip_seconds", 0) > 0 and r.get("cost_usd", 0) > 0]
+    rates = rates[-recent:]
+    if not rates or clip_seconds <= 0:
+        return None
+    rate = sorted(rates)[len(rates) // 2] if len(rates) % 2 else sum(sorted(rates)[len(rates) // 2 - 1:len(rates) // 2 + 1]) / 2
+    return {"usd": round(rate * clip_seconds, 3), "runs": len(rates), "per_minute": round(rate * 60, 3)}
+
+
 def headline(sport: str, result: dict | None) -> str:
     """A one-line summary of a finished analysis, for the list of recent analyses."""
     if not result:
@@ -462,6 +509,8 @@ class JobManager:
                 self._finish(job, "cancelled", "Cancelled. Partial outputs were deleted.")
             elif final and final.get("type") == "done" and proc.returncode == 0:
                 self._finish(job, "completed", "Analysis complete")
+                if job.provider == "vlmrun":
+                    record_cost(job.sport, self._clip_seconds(job), result_cost(self.result(job.id)))
             elif final and final.get("type") == "error":
                 msg = final.get("message", "Analysis failed")
                 self._finish(job, "failed", "Analysis failed", msg.replace(key, "[redacted]") if key else msg)

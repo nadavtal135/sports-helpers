@@ -119,6 +119,14 @@ def _job(job_id: str):
     return job
 
 
+@app.get("/api/estimate")
+def estimate(sport: str, seconds: float):
+    """A rough model-cost estimate for a live run, from this computer's earlier billed runs."""
+    if sport not in jobs.STAGES:
+        raise HTTPException(404, "unknown sport")
+    return {"estimate": jobs.cost_estimate(sport, seconds)}
+
+
 @app.get("/api/jobs")
 def recent_jobs(limit: int = 30):
     """The latest analyses, newest first, so a finished one can be opened again."""

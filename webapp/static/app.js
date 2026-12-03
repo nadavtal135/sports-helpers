@@ -202,6 +202,24 @@ function updateTrim() {
   const a = parseFloat($("trim-start").value) || 0, b = parseFloat($("trim-end").value) || state.upload.duration;
   const len = b - a;
   $("trim-len").textContent = len >= 2 ? `${len.toFixed(1)} s selected` : "select at least 2 s";
+  refreshEstimate(len);
+}
+
+// A rough model-cost estimate for a live run, from this computer's earlier billed runs.
+let estimateTimer = null;
+function refreshEstimate(seconds) {
+  const box = $("cost-estimate");
+  const live = state.config.mode === "live" && state.upload && !state.upload.sample_of;
+  clearTimeout(estimateTimer);
+  if (!live || !(seconds >= 2)) { show("cost-estimate", false); return; }
+  estimateTimer = setTimeout(async () => {
+    let est = null;
+    try { est = (await api(`/api/estimate?sport=${state.sport}&seconds=${seconds.toFixed(1)}`)).estimate; } catch { /* no estimate */ }
+    box.textContent = est
+      ? `Estimated model cost: about $${est.usd.toFixed(2)} for ${seconds.toFixed(0)} s (about $${est.per_minute.toFixed(2)} per minute, from your last ${est.runs} billed run${est.runs > 1 ? "s" : ""} of this analysis). Re-running a clip already analyzed with the same settings is free.`
+      : "No cost estimate yet: it is learned from your own billed runs of this analysis. Calls are billed per frame, so a longer clip costs more.";
+    show("cost-estimate");
+  }, 250);
 }
 ["trim-start", "trim-end"].forEach((id) => $(id).addEventListener("input", updateTrim));
 $("set-start").addEventListener("click", () => { $("trim-start").value = $("preview").currentTime.toFixed(1); updateTrim(); });
@@ -321,6 +339,11 @@ async function showResults() {
   else if (jump) activeTechniqueReview = openJumpReview(r, file, state.job.id);
   else if (squat) activeTechniqueReview = openSquatReview(r, file, state.job.id);
   else renderRunning(r, file, seek);
+  const cost = r.meta && r.meta.cost_usd;
+  const total = cost && typeof cost === "object" ? cost.total : cost;
+  show("run-cost", Boolean(r.meta) && r.meta.provider !== "fixture" && total != null);
+  if (total != null) $("run-cost").textContent = total > 0 ? `Model cost of this run: $${Number(total).toFixed(3)}.`
+    : "Model cost of this run: $0 (all replies came from the cache).";
   $("downloads").innerHTML = r.files.map((f) => `<li><a href="${f.url}">${esc(f.name)}</a> <span class="muted small">${(f.bytes / 1024).toFixed(0)} KB</span></li>`).join("");
   if (r.files.length > 1) {
     $("downloads").insertAdjacentHTML("afterbegin", `<li><a href="/api/jobs/${state.job.id}/bundle.zip"><strong>Everything (zip)</strong></a></li>`);
