@@ -22,6 +22,8 @@ The first run creates `.venv` and installs the packages. The launcher (`run.py`)
 
 On start the launcher prints the version it runs and the analyses it offers, and says when `main` has newer changes than this folder (skipped offline; `--no-update-check` turns it off). **To update**, close the app and double-click `update.bat` (Windows) or run `./update.sh`: it switches the folder to the latest `main`, and stops without changing anything if you have local edits.
 
+**On your phone:** start with `start.bat --lan` (or `./start.sh --lan`) to also serve phones and tablets on the same Wi-Fi. The console and the page show the address to open, with a 6-character access code in it; other devices need that code once (this computer never does). Film on the phone, upload, and read the results there. Anyone with the code can use the app, and your API key, while it runs, so use it on your own network. On Windows, allow Python through the firewall when asked. Set `SPORTS_HELPERS_ACCESS_CODE` in `.env` to keep the same code between runs.
+
 **Manual setup:**
 
 ```bash
@@ -47,6 +49,7 @@ With a key the badge reads **Live mode**. Live analysis **uploads the trimmed cl
 
 - **An analysis is missing from the first screen** (for example Standing Jump Analysis): this folder runs an older version. The launcher's console says so on start. Close the app, run `update.bat` (or `./update.sh`), then start again; the console's `Analyses:` line lists what this copy offers. If the page still looks old, reload it once (Ctrl+F5).
 - **"Port 8000 is busy"**: another Sports Helpers window is probably still open, maybe an older copy. The console names what that one offers; close it, or use the address this window printed.
+- **The phone cannot open the address** (`--lan`): check both are on the same Wi-Fi (not a guest network), and that Windows Firewall allowed Python on private networks.
 - **FFmpeg not found**: on Windows the launcher offers to install it with winget; otherwise install it as shown under Setup.
 - **"Fixture mode" and your own clip is refused**: no API key is set, so only the built-in samples can be analyzed. Copy `.env.example` to `.env` and set `VLMRUN_API_KEY`.
 - **A long clip is refused**: live analysis is capped at 20 minutes after trimming (`SPORTS_HELPERS_MAX_SECONDS`) and uploads at 4 GB (`SPORTS_HELPERS_MAX_UPLOAD_MB`). Trim it, or raise the limits in `.env`.

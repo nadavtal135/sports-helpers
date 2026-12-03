@@ -30,6 +30,44 @@ async def lifespan(_app):
 app = FastAPI(title="Sports Helpers", lifespan=lifespan)
 
 
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+ACCESS_COOKIE = "sh_access"
+
+
+def _from_this_computer(request: Request) -> bool:
+    return bool(request.client) and request.client.host in LOOPBACK
+
+
+@app.middleware("http")
+async def lan_access_code(request: Request, call_next):
+    """LAN mode (run.py --lan sets SPORTS_HELPERS_ACCESS_CODE): other devices on the network
+    must show the access code once (?code=..., then a cookie). This computer never needs it.
+    Without a code set, nothing changes (the server only listens on 127.0.0.1)."""
+    import secrets
+
+    from fastapi.responses import HTMLResponse, RedirectResponse
+
+    code = os.getenv("SPORTS_HELPERS_ACCESS_CODE", "")
+    if not code or _from_this_computer(request):
+        return await call_next(request)
+    given = request.query_params.get("code", "")
+    if given and secrets.compare_digest(given.strip().upper(), code.upper()):
+        response = RedirectResponse(request.url.path, status_code=303)
+        response.set_cookie(ACCESS_COOKIE, code, httponly=True, samesite="lax", max_age=12 * 3600)
+        return response
+    if secrets.compare_digest(request.cookies.get(ACCESS_COOKIE, ""), code):
+        return await call_next(request)
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": "Enter the access code shown in the Sports Helpers window."},
+                            status_code=403)
+    wrong = "<p style='color:#c92a2a'>That code is not right.</p>" if given else ""
+    return HTMLResponse(f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sports Helpers</title><body style="font:16px system-ui;max-width:420px;margin:40px auto;padding:0 16px">
+<h2>Sports Helpers</h2><p>Enter the access code shown in the Sports Helpers window on the computer.</p>{wrong}
+<form><input name="code" autocomplete="off" autocapitalize="characters" style="font-size:20px;padding:6px;width:9em" autofocus>
+<button style="font-size:18px">Open</button></form></body>""", status_code=403)
+
+
 @app.middleware("http")
 async def revalidate_ui(request: Request, call_next):
     """The UI files (index.html, app.js, ...) carry no Cache-Control from StaticFiles, so a
@@ -48,7 +86,7 @@ def _settings_schema():
 
 
 @app.get("/api/config")
-def config():
+def config(request: Request):
     from basketball.src import video
 
     status = video.ffmpeg_status()
@@ -57,7 +95,8 @@ def config():
             "ffmpeg": {"ok": status["ok"], "version": (status["ffmpeg"] or {}).get("version")},
             "max_upload_mb": jobs.MAX_UPLOAD_BYTES // 2**20,
             "max_live_seconds": jobs.live_limit(),
-            "sports": _settings_schema()}
+            "sports": _settings_schema(),
+            "lan_url": (os.getenv("SPORTS_HELPERS_LAN_URL") or None) if _from_this_computer(request) else None}
 
 
 @app.post("/api/uploads")

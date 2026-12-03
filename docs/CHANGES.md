@@ -48,6 +48,8 @@ Changes since the Standing Jump fixes (PR #16), newest last. Each one has its ow
 - **Change settings and analyze again:** back to the setup screen with the same clip, trim
   and settings (a rim fixed by hand is kept); cached replies are reused.
 - **Print or save as PDF:** the results as a report, without controls or videos.
+- **On your phone:** `start.bat --lan` serves phones on the same Wi-Fi, behind an access
+  code, so you can film, upload and read results on the phone.
 - **Arrow keys** step the result video one frame.
 - **Progress** shows the time so far and a rough time left, also in the browser tab's title
   ("✓ Results ready" when done), so a long job can run in a background tab.

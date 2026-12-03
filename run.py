@@ -182,6 +182,24 @@ def running_elsewhere(host: str, port: int) -> list[str] | None:
         return None
 
 
+def lan_address() -> str | None:
+    """This computer's address on the local network (no packet is sent), or None."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))          # TEST-NET-1: only picks the outgoing interface
+            ip = s.getsockname()[0]
+        except OSError:
+            return None
+    return None if ip.startswith("127.") else ip
+
+
+def access_code() -> str:
+    """The code other devices need in LAN mode: SPORTS_HELPERS_ACCESS_CODE, else a new one."""
+    import secrets
+
+    return os.getenv("SPORTS_HELPERS_ACCESS_CODE") or secrets.token_hex(3).upper()
+
+
 def open_when_ready(url: str) -> None:
     for _ in range(60):
         try:
@@ -199,7 +217,12 @@ def main() -> None:
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("-y", "--yes", action="store_true", help="install missing packages without asking")
     parser.add_argument("--no-update-check", action="store_true", help="do not look for a newer version")
+    parser.add_argument("--lan", action="store_true",
+                        help="also serve your phone and other devices on this Wi-Fi (they need an access code)")
     args = parser.parse_args()
+    local = "127.0.0.1" if args.lan or args.host in ("0.0.0.0", "::") else args.host
+    if args.lan:
+        args.host = "0.0.0.0"
 
     os.chdir(ROOT)
     sys.path.insert(0, str(ROOT))
@@ -207,15 +230,22 @@ def main() -> None:
     check_ffmpeg()
     check_packages(args.yes)
 
-    port = free_port(args.host, args.port)
+    port = free_port(local, args.port)
     if port != args.port:
         print(f"[..] Port {args.port} is busy; using {port}")
-        other = running_elsewhere(args.host, args.port)
+        other = running_elsewhere(local, args.port)
         if other is not None:
-            print(f"[!!] Another Sports Helpers is still running at http://{args.host}:{args.port}/ "
+            print(f"[!!] Another Sports Helpers is still running at http://{local}:{args.port}/ "
                   f"(offering: {', '.join(other) or 'nothing'}). It may be an older copy: close its "
                   f"window, and use this one at port {port}.")
-    url = f"http://{args.host}:{port}/"
+    url = f"http://{local}:{port}/"
+    lan_url = None
+    if args.lan:
+        code = access_code()
+        os.environ["SPORTS_HELPERS_ACCESS_CODE"] = code
+        ip = lan_address()
+        lan_url = f"http://{ip}:{port}/?code={code}" if ip else None
+        os.environ["SPORTS_HELPERS_LAN_URL"] = lan_url or ""
     from webapp import jobs
 
     mode = jobs.mode()
@@ -229,6 +259,10 @@ def main() -> None:
     if mode == "fixture":
         print("  No VLMRUN_API_KEY: only the synthetic sample clips can be analyzed.")
         print("  To analyze your own videos, copy .env.example to .env and add a key.")
+    if args.lan:
+        print(f"  On your phone (same Wi-Fi): {lan_url or 'no network address found'}")
+        print(f"  Other devices need the access code {os.environ['SPORTS_HELPERS_ACCESS_CODE']}; "
+              "anyone with it can use this app (and your API key) while it runs.")
     print("  Press Ctrl+C to stop.\n")
     if not args.no_browser:
         threading.Thread(target=open_when_ready, args=(url,), daemon=True).start()

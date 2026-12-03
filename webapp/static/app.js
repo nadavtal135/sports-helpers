@@ -33,6 +33,11 @@ async function boot() {
       "Your own uploads can be previewed but not analyzed until <code>VLMRUN_API_KEY</code> is set on the server.";
     show("mode-banner");
   }
+  if (c.lan_url) {
+    $("lan-banner").innerHTML = `<strong>On your phone</strong> (same Wi-Fi): <code>${esc(c.lan_url)}</code>. ` +
+      "Film, upload and see the results there. Anyone with this address can use the app while it runs.";
+    show("lan-banner");
+  }
   if (!c.ffmpeg.ok) {
     $("ffmpeg-banner").textContent = "FFmpeg/ffprobe were not found on the server, so uploads and analysis will fail. Install FFmpeg and restart.";
     show("ffmpeg-banner");
