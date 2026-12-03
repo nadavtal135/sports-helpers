@@ -11,14 +11,16 @@ Changes since the Standing Jump fixes (PR #16), newest last. Each one has its ow
   cached on its own. The replies are joined with clip-wide frame numbers and one track
   per person. Clips of 2 minutes or less are sent exactly as before (same cache entries).
 - **Uploads up to 4 GB** (was 1 GB), so a 20-minute phone clip fits.
+- **Steadier long runs.** Gateway calls are also retried on rate limits and dropped
+  connections; if a job still fails, Try again continues from the replies already received.
 - **Cost before and after.** In live mode the setup screen estimates the model cost from
   your own earlier billed runs (`data/costs.jsonl`); each live result states what it cost.
 
 ## Over time
 
 - **Running:** cadence and contact per 30 s window (clips of 90 s or more), or per minute
-  (3 minutes or more), with the drift from the first to the last window
-  (`cadence_windows.csv`).
+  (3 minutes or more), with the drift from the first to the last window and the left/right
+  contact asymmetry (`cadence_windows.csv`).
 - **Squat:** a long session is split into sets at rests of 15 s or more, with reps, rest,
   median tempo and how much the ascent slowed within each set.
 - **Standing jump:** flight time and added landing bend by attempt, from 6 attempts.
@@ -49,7 +51,8 @@ Changes since the Standing Jump fixes (PR #16), newest last. Each one has its ow
   and settings (a rim fixed by hand is kept); cached replies are reused.
 - **Print or save as PDF:** the results as a report, without controls or videos.
 - **On your phone:** `start.bat --lan` serves phones on the same Wi-Fi, behind an access
-  code, so you can film, upload and read results on the phone.
+  code, so you can film, upload and read results on the phone; "Record a clip" opens the
+  phone's camera.
 - **Arrow keys** step the result video one frame.
 - **Progress** shows the time so far and a rough time left, also in the browser tab's title
   ("✓ Results ready" when done), so a long job can run in a background tab.
