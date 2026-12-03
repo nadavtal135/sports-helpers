@@ -135,3 +135,6 @@ footer a { color: inherit; }
 .review { display: inline-flex; gap: 6px; align-items: center; margin-left: 8px; color: var(--muted); }
 .review select { font-size: 12px; padding: 1px 4px; }
 .event.reviewed { box-shadow: inset 3px 0 0 var(--accent); }
+.add-shot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.add-shot input { width: 6em; }
+.event.added { box-shadow: inset 3px 0 0 var(--make); }

@@ -133,6 +133,13 @@ class Settings:
     # How soon after the release the ball must have receded (shots.not_a_shot): only
     # its first moves count, so a later bounce back towards the hoop can't cancel them.
     attempt_early_seconds: float = 0.5
+    # New: a pose-only hands-up whose ball is seen in the hands before it and again
+    # within this long after it (once the hands are down), never above the rim in
+    # between, had no release (shots.ball_stayed). It stays listed as "possible
+    # non-shot: ball stayed with the player" but is not counted in attempts unless
+    # the owner marks it. Only UNKNOWN shots are checked; nothing is removed.
+    pose_hold_check: bool = True
+    pose_hold_window_seconds: float = 1.0
     ball_diameter_m: float = 0.239
     front_of_rim_size: float = 1.2
     # Elbow (projected 2D angle, side-on shots only)

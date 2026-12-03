@@ -148,8 +148,9 @@ def result(job_id: str):
         from basketball import review as bb_review
 
         marks = bb_review.load(manager.folder(job_id))
-        data = bb_review.apply(data, marks)
-        if marks and bb_review.CSV not in data["files"]:
+        added = bb_review.load_added(manager.folder(job_id))
+        data = bb_review.apply(data, marks, added)
+        if (marks or added) and bb_review.CSV not in data["files"]:
             data["files"].append(bb_review.CSV)
     data["files"] = [{"name": n, "url": f"/api/jobs/{job_id}/files/{n}",
                       "bytes": (manager.folder(job_id) / "output" / n).stat().st_size}
@@ -173,13 +174,61 @@ async def shot_review(job_id: str, request: Request):
     try:
         shot = int(body.get("shot"))
         outcome = body.get("outcome") or None
-        marks = bb_review.set_mark(manager.folder(job_id), shot, outcome,
+        bb_review.set_mark(manager.folder(job_id), shot, outcome,
                                    [s["shot"] for s in data.get("shots") or []])
     except (TypeError, ValueError) as exc:
         raise HTTPException(400, str(exc)) from exc
-    out_dir = manager.folder(job_id) / "output"
-    bb_review.write_csv(out_dir, bb_review.apply(data, marks))
-    (manager.folder(job_id) / f"{job.sport}_analysis.zip").unlink(missing_ok=True)   # rebuilt on download
+    _rewrite_review_csv(job_id, data)
+    return result(job_id)
+
+
+def _basketball_job(job_id: str):
+    job = _job(job_id)
+    if job.sport != "basketball":
+        raise HTTPException(404, "Shot review is available for basketball jobs.")
+    if job.status != "completed":
+        raise HTTPException(409, f"job is {job.status}")
+    return job
+
+
+def _rewrite_review_csv(job_id: str, data: dict) -> None:
+    from basketball import review as bb_review
+
+    folder = manager.folder(job_id)
+    applied = bb_review.apply(data, bb_review.load(folder), bb_review.load_added(folder))
+    bb_review.write_csv(folder / "output", applied)
+    (folder / "basketball_analysis.zip").unlink(missing_ok=True)   # rebuilt on download
+
+
+@app.post("/api/jobs/{job_id}/added-shots")
+async def add_missed_shot(job_id: str, request: Request):
+    """Add a shot the analysis did not find: ``{"time_s": seconds in the clip, "outcome":
+    "make" | "miss"}``. It is listed as "added by you" and counts in attempts and FG%."""
+    from basketball import review as bb_review
+
+    _basketball_job(job_id)
+    data = manager.result(job_id)
+    body = await request.json()
+    start, end = bb_review.clip_span(data)
+    try:
+        bb_review.add_shot(manager.folder(job_id), body.get("time_s"), body.get("outcome"),
+                           start_s=start, end_s=end)
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    _rewrite_review_csv(job_id, data)
+    return result(job_id)
+
+
+@app.delete("/api/jobs/{job_id}/added-shots/{added_id}")
+def remove_missed_shot(job_id: str, added_id: int):
+    from basketball import review as bb_review
+
+    _basketball_job(job_id)
+    try:
+        bb_review.remove_added(manager.folder(job_id), added_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    _rewrite_review_csv(job_id, manager.result(job_id))
     return result(job_id)
 
 

@@ -238,6 +238,13 @@ def run(source: Path, out_dir: Path, *, settings: Settings, gateway: Gateway, pr
     if stats["unknown"]:
         warnings_list.append(f"{stats['unknown']} shot(s) could not be judged from the ball track; "
                              "they are excluded from FG%.")
+    stayed = [s for s in shot_list if not s.counted]
+    if stayed:
+        warnings_list.append(
+            f"{len(stayed)} hands-up moment(s) look like no shot was taken (the ball was in the "
+            "hands before and again right after, never seen leaving towards the hoop): at "
+            + ", ".join(f"{(s.start + offset) / fps:.1f}s" for s in stayed)
+            + ". They are listed as possible non-shots and not counted; mark one if it was a shot.")
     if not any(s.side_on for s in shot_list) and shot_list:
         warnings_list.append("No side-on shots: projected elbow angles are not reported.")
     view = court.CourtView(10, 10, three_radius=settings.three_point_radius_m,
@@ -404,6 +411,12 @@ def analyze(kp, fps, n, width, spans, timeline, track, side, s: Settings, *,
                     f"from SAM's track alone: {before}"]
         if possible_non_shot is not None:
             shots_mod.flag_possible_non_shot(shot, possible_non_shot)
+        if s.pose_hold_check:
+            stayed = shots_mod.ball_stayed(shot, track.x, track.y, size, wrists, hoop, fps,
+                                           window_s=s.pose_hold_window_seconds,
+                                           reach=s.held_reach)
+            if stayed is not None:
+                shots_mod.mark_ball_stayed(shot, stayed)
         where = shots_mod.stance(kp, a, fps)
         if where is not None:
             shot.feet_px, shot.body_px = where

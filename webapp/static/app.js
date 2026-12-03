@@ -295,7 +295,8 @@ const tile = (k, v, d = "", cls = "") => `<div class="tile ${cls}"><div class="k
 function renderBasketball(r, file, seek) {
   const s = r.stats;
   $("tiles").innerHTML = [
-    tile("Shots found", s.attempts),
+    tile("Shots found", s.attempts, [s.added_by_you ? `${s.added_by_you} added by you` : "",
+      s.possible_non_shots ? `${s.possible_non_shots} possible non-shot(s) not counted` : ""].filter(Boolean).join("; ")),
     tile("Makes", s.makes, "", "make"),
     tile("Misses", s.misses, "", "miss"),
     tile("Unknown", s.unknown, "not judged; not misses", "unknown"),
@@ -304,7 +305,20 @@ function renderBasketball(r, file, seek) {
       (s.reviewed ? `; includes ${s.reviewed} call(s) you corrected` : "")),
   ].join("");
   $("timeline-title").textContent = "Shot timeline";
-  $("timeline").innerHTML = r.shots.length ? r.shots.map((sh) => {
+  const clipEnd = (r.meta.trim.start_s || 0) + r.meta.analysis_video.n_frames / r.meta.analysis_video.fps;
+  const addForm = `<form class="add-shot" id="add-shot">
+      <strong>Add a missed shot</strong> <span class="muted small">for a shot the analysis did not find</span>
+      <label>Time (s) <input name="time" type="number" step="0.1" min="${fmt(r.meta.trim.start_s || 0, 1)}" max="${fmt(clipEnd, 1)}" required></label>
+      <label>Outcome <select name="outcome"><option value="make">Make</option><option value="miss">Miss</option></select></label>
+      <button class="small" type="submit">Add shot</button>
+      <button class="small" type="button" id="add-shot-now">Use video time</button>
+      <span class="small" id="add-shot-msg" role="status"></span></form>`;
+  const addedRow = (sh) => `<div class="event added" data-t="${sh.release_s}"><div class="t">${fmt(sh.release_s, 1)} s</div>
+      <div><strong>Added by you</strong> <span class="pill ${sh.result}">${sh.result.toUpperCase()}</span>
+      <span class="review small"><button class="small" type="button" data-remove="${sh.added_id}">Remove</button></span>
+      <ul>${sh.evidence.map((e) => `<li>${esc(e)}</li>`).join("")}<li>counted in attempts and FG%</li></ul></div></div>`;
+  $("timeline").innerHTML = addForm + (r.shots.length ? r.shots.map((sh) => {
+    if (sh.added) return addedRow(sh);
     const extra = [];
     if (sh.distance_ft_estimate !== null) extra.push(`~${sh.distance_ft_estimate} ft (estimate)${sh.three_point_estimate ? ", likely a three" : ""}`);
     if (sh.side_on && sh.elbow_set_projected_deg !== null) extra.push(`projected elbow ${fmt(sh.elbow_set_projected_deg, 0)}° set → ${fmt(sh.elbow_release_projected_deg, 0)}° release`);
@@ -317,16 +331,40 @@ function renderBasketball(r, file, seek) {
       : `<span class="pill ${pillClass(sh.result)}">${label(sh.result)}</span> ${esc(sh.reason)}`;
     const opts = [["", `Auto (${label(auto).toLowerCase()})`], ["make", "Make"], ["miss", "Miss"], ["not_a_shot", "Not a shot"]]
       .map(([v, t]) => `<option value="${v}"${(sh.reviewed || "") === v ? " selected" : ""}>${t}</option>`).join("");
-    return `<div class="event${sh.reviewed ? " reviewed" : ""}" data-t="${sh.release_s}"><div class="t">${fmt(sh.release_s, 1)} s</div>
+    const uncounted = sh.counted === false && !["make", "miss"].includes(sh.reviewed);
+    if (uncounted) extra.push("not counted in attempts or FG% unless you mark it make or miss");
+    return `<div class="event${sh.reviewed ? " reviewed" : ""}${uncounted ? " notshot" : ""}" data-t="${sh.release_s}"><div class="t">${fmt(sh.release_s, 1)} s</div>
       <div><strong>Shot ${sh.shot}</strong> ${head}
       <label class="review small">Your call <select data-shot="${sh.shot}">${opts}</select></label>
       <ul>${sh.evidence.map((e) => `<li>${esc(e)}</li>`).join("")}${extra.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div></div>`;
   }).join("") + (r.not_shots || []).map((d) => `<div class="event notshot" data-t="${d.hands_up_s}"><div class="t">${fmt(d.hands_up_s, 1)} s</div>
       <div><span class="pill notshot">NOT A SHOT</span> ${esc(d.reason.replace(/^not a shot: /, ""))}
       <ul>${d.evidence.map((e) => `<li>${esc(e)}</li>`).join("")}<li>not counted in attempts or FG%</li></ul></div></div>`).join("")
-    : '<p class="muted" style="padding:10px">No shots were detected.</p>';
+    : '<p class="muted" style="padding:10px">No shots were detected. If the clip has shots, add them above.</p>');
   $("timeline").querySelectorAll(".event").forEach((el) => el.addEventListener("click", (e) => {
     if (!e.target.closest(".review")) seek(parseFloat(el.dataset.t));
+  }));
+  const form = $("add-shot");
+  $("add-shot-now").addEventListener("click", () => {
+    const v = $("result-video");
+    form.time.value = ((r.meta.trim.start_s || 0) + (v ? v.currentTime : 0)).toFixed(1);
+  });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      await api(`/api/jobs/${state.job.id}/added-shots`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ time_s: parseFloat(form.time.value), outcome: form.outcome.value }) });
+      await showResults();
+    } catch (err) { $("add-shot-msg").textContent = `Could not add the shot: ${err.message}`; button.disabled = false; }
+  });
+  $("timeline").querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    try {
+      await api(`/api/jobs/${state.job.id}/added-shots/${b.dataset.remove}`, { method: "DELETE" });
+      await showResults();
+    } catch (err) { alert(`Could not remove the shot: ${err.message}`); b.disabled = false; }
   }));
   $("timeline").querySelectorAll(".review select").forEach((sel) => sel.addEventListener("change", async () => {
     sel.disabled = true;

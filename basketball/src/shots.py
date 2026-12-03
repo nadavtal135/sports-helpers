@@ -151,6 +151,7 @@ class Shot:
     path: list[tuple[int, float, float]] = field(default_factory=list)   # ball (frame, x, y)
     motion: int | None = None
     segment: int | None = None      # camera segment (index into the hoop timeline)
+    counted: bool = True            # in attempts; False only for a "ball stayed with the player"
 
     @property
     def result(self) -> str:
@@ -169,6 +170,7 @@ class Shot:
             "evidence": list(self.evidence),
             "hands_up_s": t(self.start), "release_s": t(self.release),
             "release_method": self.release_method, "camera_segment": self.segment,
+            "counted": self.counted,
             "rim_crossing_s": t(self.crossing), "decided_s": t(self.decided),
             "source_frame_release": self.release + frame_offset,
             "motion_s": t(self.motion),
@@ -615,6 +617,61 @@ def flag_possible_non_shot(shot: Shot, found: tuple[str, list[str]]) -> None:
     shot.evidence = list(found[1]) + [judged]
 
 
+def ball_stayed(shot: Shot, x: np.ndarray, y: np.ndarray, size: np.ndarray, wrists: np.ndarray,
+                hoop: Hoop, fps: float, *, window_s: float, reach: float,
+                lead_s: float = 0.3) -> list[str] | None:
+    """Evidence (one line per fact, with times) when a hands-up had no release, else None.
+
+    Only an UNKNOWN shot whose release came from the pose (the ball was never seen
+    leaving the hands) is checked. It holds when the ball is seen in the hands (within
+    *reach* ball diameters of a wrist) between *lead_s* before the hands went up and
+    the pose release, seen in the hands again after the hands came down and at most
+    *window_s* after the release, and every sighting in between is below the rim.
+    A thrown ball cannot be back in the shooter's hands that soon. Nothing is
+    removed: the caller reports the shot as a possible non-shot, outside attempts.
+    """
+    if shot.release_method != "pose" or shot.made is not None:
+        return None
+
+    def held(f):
+        if not np.isfinite(x[f]):
+            return False
+        near = np.hypot(wrists[f, :, 0] - x[f], wrists[f, :, 1] - y[f])
+        d = size[f] if np.isfinite(size[f]) else np.nan
+        return bool(np.isfinite(near).any() and np.isfinite(d) and np.nanmin(near) <= reach * d)
+
+    lo = max(0, shot.start - int(round(lead_s * fps)))
+    hi = min(len(x) - 1, shot.release + int(round(window_s * fps)))
+    before = [f for f in range(lo, shot.release + 1) if held(f)]
+    after = [f for f in range(max(shot.end, shot.release) + 1, hi + 1) if held(f)]
+    if not before or not after:
+        return None
+    a, b = before[-1], after[0]
+    between = [f for f in range(a, b + 1) if np.isfinite(y[f])]
+    if any(y[f] < hoop.cy for f in between):
+        return None
+
+    def t(f):
+        return f"{f / fps:.2f}s"
+
+    first_held = [f for f in range(lo, b) if held(f)]
+    unseen = b - a - 1 - sum(1 for f in range(a + 1, b) if np.isfinite(x[f]))
+    return [f"ball in the hands from {t(first_held[0])} to {t(a)} (hands up at {t(shot.start)})",
+            "the ball was never seen leaving the hands towards the hoop (release time from the pose)",
+            f"ball not seen on {unseen} frame(s) in between, and never above the rim",
+            f"ball back in the hands at {t(b)}, {(b - shot.release) / fps:.2f}s after the pose "
+            "release and after the hands came down",
+            "not counted in attempts or FG% unless you mark it"]
+
+
+def mark_ball_stayed(shot: Shot, evidence: list[str]) -> None:
+    """Report a hands-up without a release: still listed, not counted (see ball_stayed)."""
+    judged = f"judge alone: {shot.label.lower()} ({shot.reason})"
+    shot.made, shot.counted = None, False
+    shot.reason = "possible non-shot: ball stayed with the player"
+    shot.evidence = list(evidence) + [judged]
+
+
 def _net_fall(frames, x, y, a: int, b: int, cross: float, exit_frame: int, g: float,
               hoop: Hoop) -> dict:
     """How the ball's fall through the net compares with free fall from its entry speed.
@@ -698,13 +755,16 @@ def tally(shots: list[Shot]) -> dict:
     """Makes, misses, unknowns, and FG% over *judged* shots (makes + misses).
 
     Unknown shots are excluded from the denominator rather than counted as
-    misses (the reference divided by every attempt).
+    misses (the reference divided by every attempt). Shots with ``counted`` False
+    (a hands-up where the ball stayed with the player) are not attempts.
     """
-    makes = sum(1 for s in shots if s.made is True)
-    misses = sum(1 for s in shots if s.made is False)
-    unknown = sum(1 for s in shots if s.made is None)
+    counted = [s for s in shots if s.counted]
+    makes = sum(1 for s in counted if s.made is True)
+    misses = sum(1 for s in counted if s.made is False)
+    unknown = sum(1 for s in counted if s.made is None)
     judged = makes + misses
-    return {"attempts": len(shots), "makes": makes, "misses": misses, "unknown": unknown,
+    return {"attempts": len(counted), "makes": makes, "misses": misses, "unknown": unknown,
             "judged": judged, "fg_pct": round(makes / judged, 4) if judged else None,
-            "fg_denominator": "makes + misses (unknown shots excluded)"}
+            "fg_denominator": "makes + misses (unknown shots excluded)",
+            "possible_non_shots": len(shots) - len(counted)}
 
