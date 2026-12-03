@@ -56,7 +56,7 @@ With a key the badge reads **Live mode**. Live analysis **uploads the trimmed cl
 
 Choose **Squat Analysis** and upload the iPhone MOV or MP4, or use the synthetic sample. Keep the standing pauses inside the trim and select **Analyze**. Results open with one or two observations about what you repeated and what to look at more closely. Select an observation to pause on its evidence. For the full synthetic sample, compare the bottom frames of rep 3 (7.40 s) and rep 1 (1.80 s). **Show pose overlay** switches both views at the same frame.
 
-Select **My depth and tempo targets** to compare each completed rep with a bottom band or phase duration of your choice. The timeline lets you pause during the descent, at the bottom or during the ascent. Open **Rep measurements** for timing and projected angles. [Squat technique review specification](squat/README.md)
+Select **My depth and tempo targets** to compare each completed rep with a bottom band or phase duration of your choice. The timeline lets you pause during the descent, at the bottom or during the ascent. Open **Rep measurements** for timing and projected angles. A long session is split into **sets** at rests of 15 s or more; the review lists each set's reps, rest, median descent and ascent, and how much the ascent slowed from its first to its last rep (also in `reps.json`). [Squat technique review specification](squat/README.md)
 
 | Metric | How to read it |
 |---|---|

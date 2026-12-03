@@ -12,6 +12,7 @@ from running.src.cache import Cache
 from running.src.pose_clip import Cancelled, check_cancelled, prepare
 from . import analysis, render, review
 from .settings import PIPELINE_VERSION, Gateway, Settings
+from .sets import group_sets
 
 LANDMARKS = ("start", "bottom", "end")
 COLUMNS = ("attempt", "rep", "status", "reason", "side", "review_start_s", "review_end_s",
@@ -84,7 +85,10 @@ def run(source: Path, out_dir: Path, *, settings: Settings, gateway: Gateway, pr
                "selected_side": result.side, "leg_coverage": result.coverage}
     meta = {**clip.meta, "sport": "squat", "pipeline_version": PIPELINE_VERSION,
             "seconds": round(time.perf_counter() - started, 2)}
-    report = {"sport": "squat", "summary": summary, "reps": rows, "warnings": result.warnings, "meta": meta}
+    sets = group_sets(rows)
+    summary["sets"] = len(sets) or 1
+    report = {"sport": "squat", "summary": summary, "reps": rows, "sets": sets, "warnings": result.warnings,
+              "meta": meta}
     if result.capture_note:
         report["capture"] = {"message": result.capture_note, "source_frame": result.capture_frame + clip.offset}
     report["review"] = review.for_set(report)
@@ -94,7 +98,9 @@ def run(source: Path, out_dir: Path, *, settings: Settings, gateway: Gateway, pr
         writer.writerows(rows)
     notes = {"times": "Landmarks and review bounds are in original clip seconds. Durations are elapsed seconds.",
              "depth_2d": "Visible hip keypoint height relative to the visible knee at the bottom, in the image plane.",
-             "angles": "Projected angles in degrees. A straight knee has zero flexion. An upright torso has zero lean."}
+             "angles": "Projected angles in degrees. A straight knee has zero flexion. An upright torso has zero lean.",
+             "sets": "A rest of 15 s or more between reps starts a new set; listed only with two or more sets. "
+                     "ascent_change_s is the last completed rep's ascent minus the first's."}
     (out_dir / "reps.json").write_text(json.dumps({**report, "notes": notes}, indent=2, allow_nan=False))
     progress("export", 1.0, "Done")
     return {**report, "files": ["squat_annotated.mp4", "squat_clean.mp4", "reps.csv", "reps.json"]}

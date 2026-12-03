@@ -108,10 +108,22 @@ function openSquatReview(r, file, jobId) {
   $("clear-targets").onclick = () => { fillTargets({}); applyTargets({}); };
   $("timeline-title").textContent = "Rep timeline";
   const s = r.summary;
+  const sets = r.sets || [];
   $("set-summary").textContent = `${s.completed_reps} completed · ${s.incomplete_attempts} incomplete · ${s.uncertain_attempts} uncertain` +
-    (s.selected_side ? ` · ${s.selected_side} side` : "");
+    (s.selected_side ? ` · ${s.selected_side} side` : "") +
+    (sets.length ? ` · ${sets.length} sets (${sets.map(x => x.completed_reps).join(", ")} reps)` : "");
   $("warnings").replaceChildren();
   $("charts").replaceChildren();
+  if (sets.length) {
+    const sec = (v, d = 2) => v === null || v === undefined ? "—" : fmt(v, d, " s");
+    const change = (v) => v === null || v === undefined ? "—" : `${v > 0 ? "+" : ""}${fmt(v, 2, " s")}`;
+    $("charts").insertAdjacentHTML("beforeend", `<figure class="wide" id="squat-sets"><table class="steps">
+      <thead><tr><th>Set</th><th>Time</th><th>Reps</th><th>Rest before</th><th>Descent</th><th>Ascent</th><th>Ascent first → last</th></tr></thead>
+      <tbody>${sets.map(x => `<tr data-t="${x.start_s}"><td>${x.set}</td><td>${fmt(x.start_s, 0)}–${fmt(x.end_s, 0)} s</td>
+        <td>${x.completed_reps}${x.attempts > x.completed_reps ? ` of ${x.attempts}` : ""}</td><td>${x.rest_before_s === null ? "—" : fmt(x.rest_before_s, 0, " s")}</td>
+        <td>${sec(x.median_descent_s)}</td><td>${sec(x.median_ascent_s)}</td><td>${change(x.ascent_change_s)}</td></tr>`).join("")}</tbody></table>
+      <figcaption>Sets: a rest of 15 s or more starts a new set. Descent and ascent are medians over the set's completed reps; a slower last ascent than first is a common sign of fatigue.</figcaption></figure>`);
+  }
   $("limits").innerHTML = "Depth compares the visible hip and knee keypoints in 2D. Torso lean and knee flexion are image-plane angles. " +
     "Consistency describes how closely the measured reps repeat. Your chosen targets describe your intention. " +
     "Times refer to the original upload. Descent and ascent are timed to and from the bottom landmark, including time in a hold." +
