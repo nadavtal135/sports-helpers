@@ -98,6 +98,40 @@ def version() -> str:
     return f"{branch} @ {commit}" if branch and commit else "unknown (not a git checkout)"
 
 
+def _git(*args: str, timeout: float = 5) -> str | None:
+    try:
+        done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def update_notice(behind: int | None, has_main: bool | None, branch: str | None) -> str | None:
+    """What to tell the user about newer code on origin/main, or None when up to date.
+
+    *behind*: commits on origin/main this copy does not have; *has_main*: whether this
+    copy contains all of origin/main; *branch*: the current branch."""
+    if not behind or has_main:
+        return None
+    script = "update.bat" if platform.system() == "Windows" else "./update.sh"
+    where = "" if branch == "main" else f" (this copy is on branch {branch!r}, not main)"
+    return (f"A newer version is available: {behind} change(s) on main are missing here{where}. "
+            f"Close this window and run {script} to update, then start again.")
+
+
+def check_for_updates() -> None:
+    """Fetch origin quietly and say if main has moved on. Silent when offline or not a git
+    checkout: starting the app never depends on it."""
+    if _git("fetch", "--quiet", "origin", "main", timeout=10) is None:
+        return
+    behind = _git("rev-list", "--count", "HEAD..origin/main")
+    has_main = _git("merge-base", "--is-ancestor", "origin/main", "HEAD") is not None
+    notice = update_notice(int(behind) if behind and behind.isdigit() else None, has_main,
+                           _git("rev-parse", "--abbrev-ref", "HEAD"))
+    if notice:
+        print(f"[!!] {notice}")
+
+
 def running_elsewhere(host: str, port: int) -> list[str] | None:
     """The analyses offered by a Sports Helpers already listening on *port*, else None."""
     import json
@@ -125,6 +159,7 @@ def main() -> None:
     parser.add_argument("--host", default=os.getenv("HOST", "127.0.0.1"))
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("-y", "--yes", action="store_true", help="install missing packages without asking")
+    parser.add_argument("--no-update-check", action="store_true", help="do not look for a newer version")
     args = parser.parse_args()
 
     os.chdir(ROOT)
@@ -148,6 +183,8 @@ def main() -> None:
     names = {"basketball": "Basketball", "running": "Running", "squat": "Squat Analysis",
              "standing_jump": "Standing Jump Analysis"}
     print(f"[ok] Version: {version()}")
+    if not args.no_update_check:
+        check_for_updates()
     print("[ok] Analyses: " + ", ".join(names.get(s, s) for s in jobs.SPORT_SETTINGS))
     print(f"\nSports Helpers is starting at {url}  ({mode} mode)")
     if mode == "fixture":
