@@ -119,6 +119,22 @@ def _job(job_id: str):
     return job
 
 
+@app.get("/api/jobs")
+def recent_jobs(limit: int = 30):
+    """The latest analyses, newest first, so a finished one can be opened again."""
+    return {"jobs": manager.recent(max(1, min(limit, 200))), "keep_days": jobs.KEEP_DAYS}
+
+
+@app.delete("/api/jobs/{job_id}")
+def delete_job(job_id: str):
+    _job(job_id)
+    try:
+        manager.delete(job_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"deleted": job_id}
+
+
 @app.get("/api/jobs/{job_id}")
 def job_status(job_id: str):
     return _job(job_id).public()

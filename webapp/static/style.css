@@ -138,3 +138,7 @@ footer a { color: inherit; }
 .add-shot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .add-shot input { width: 6em; }
 .event.added { box-shadow: inset 3px 0 0 var(--make); }
+.recent-list { list-style: none; margin: 0; padding: 0; }
+.recent-list li { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.recent-list li:last-child { border-bottom: 0; }
+.recent-actions { display: flex; gap: 6px; flex-shrink: 0; }

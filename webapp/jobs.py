@@ -47,6 +47,39 @@ MAX_CONCURRENT = int(os.getenv("SPORTS_HELPERS_MAX_JOBS", "2"))
 # length if that is longer (a 20-minute clip gets up to 4 hours).
 JOB_TIMEOUT = float(os.getenv("SPORTS_HELPERS_JOB_TIMEOUT", "3600"))
 JOB_SECONDS_PER_CLIP_SECOND = 12.0
+# Uploads and analyses are deleted this many days after they were last touched, when
+# the server starts. 0 or less keeps them for good. (Model replies in data/cache stay.)
+KEEP_DAYS = float(os.getenv("SPORTS_HELPERS_KEEP_DAYS", "7"))
+SPORT_NAMES = {"basketball": "Basketball", "running": "Running", "squat": "Squat Analysis",
+               "standing_jump": "Standing Jump Analysis"}
+
+
+def headline(sport: str, result: dict | None) -> str:
+    """A one-line summary of a finished analysis, for the list of recent analyses."""
+    if not result:
+        return ""
+    try:
+        if sport == "basketball":
+            s = result.get("stats") or {}
+            fg = f", {round(s['fg_pct'] * 100)}% FG" if s.get("fg_pct") is not None else ""
+            unknown = f", {s['unknown']} unknown" if s.get("unknown") else ""
+            return f"{s.get('attempts', 0)} shots: {s.get('makes', 0)} makes, {s.get('misses', 0)} misses{unknown}{fg}"
+        if sport == "running":
+            s = result.get("summary") or {}
+            cadence = s.get("cadence_spm")
+            return (f"{cadence:.0f} spm cadence, {s.get('steps', 0)} foot strikes" if cadence
+                    else f"{s.get('steps', 0)} foot strikes; cadence not measurable")
+        if sport == "squat":
+            reps = result.get("reps") or []
+            done = sum(1 for r in reps if r.get("status") == "completed")
+            return f"{done} completed rep(s)" + (f" of {len(reps)} found" if len(reps) != done else "")
+        if sport == "standing_jump":
+            attempts = result.get("attempts") or []
+            confirmed = sum(1 for a in attempts if a.get("status") == "confirmed")
+            return f"{len(attempts)} jump(s), {confirmed} with takeoff and landing seen"
+    except (TypeError, ValueError, KeyError):
+        return ""
+    return ""
 
 
 def live_limit() -> float | None:
@@ -311,6 +344,40 @@ class JobManager:
     def get(self, job_id: str) -> Job | None:
         return self.jobs.get(job_id)
 
+    def recent(self, limit: int = 30) -> list[dict]:
+        """The latest analyses, newest first, with their clip and a one-line summary."""
+        out = []
+        with self.lock:   # forget jobs whose folder is gone (swept at startup, or deleted by hand)
+            for job_id in [i for i, j in self.jobs.items()
+                           if j.status not in ("queued", "running") and not self.folder(i).is_dir()]:
+                self.jobs.pop(job_id, None)
+        for job in sorted(self.jobs.values(), key=lambda j: j.created, reverse=True)[:limit]:
+            try:
+                spec = json.loads((self.folder(job.id) / "job.json").read_text())
+            except (OSError, ValueError):
+                spec = {}
+            upload = spec.get("upload") or {}
+            seconds = None
+            if upload.get("duration"):
+                seconds = round((job.trim_end or upload["duration"]) - (job.trim_start or 0.0), 1)
+            out.append({"id": job.id, "sport": job.sport, "sport_name": SPORT_NAMES.get(job.sport, job.sport),
+                        "status": job.status, "created": job.created, "finished": job.finished,
+                        "provider": job.provider, "filename": upload.get("filename"),
+                        "clip_seconds": seconds, "error": job.error,
+                        "headline": headline(job.sport, self.result(job.id)) if job.status == "completed" else ""})
+        return out
+
+    def delete(self, job_id: str) -> None:
+        """Remove a finished analysis and its files. Raises ValueError while it still runs."""
+        job = self.jobs.get(job_id)
+        if job is None:
+            raise KeyError(job_id)
+        if job.status in ("queued", "running"):
+            raise ValueError("Cancel the analysis before deleting it.")
+        with self.lock:
+            self.jobs.pop(job_id, None)
+        shutil.rmtree(self.folder(job_id), ignore_errors=True)
+
     def folder(self, job_id: str) -> Path:
         return self.jobs_dir() / job_id
 
@@ -408,8 +475,12 @@ class JobManager:
                 proc.kill()
 
 
-def sweep_old(days: float = 7.0) -> None:
-    """Delete uploads and jobs older than *days* (the cache is kept)."""
+def sweep_old(days: float | None = None) -> None:
+    """Delete uploads and jobs older than *days* (default KEEP_DAYS; the cache is kept).
+    0 or less keeps everything."""
+    days = KEEP_DAYS if days is None else days
+    if days <= 0:
+        return
     cutoff = time.time() - days * 86400
     for root in (uploads_dir(), data_dir() / "jobs"):
         if not root.is_dir():

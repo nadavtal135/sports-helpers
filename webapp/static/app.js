@@ -46,7 +46,45 @@ async function boot() {
   $("sample-note").textContent = "Synthetic footage with known outcomes; analyzed with simulated model replies.";
   document.querySelectorAll(".sport").forEach(button => { button.disabled = false; });
   await restoreFromUrl();
+  await loadRecent();
 }
+
+// ── recent analyses: reopen or delete earlier results ─────────────────────────
+async function loadRecent() {
+  let data;
+  try { data = await api("/api/jobs?limit=20"); } catch { return; }
+  const list = data.jobs.filter((j) => j.status !== "queued" && j.status !== "running");
+  show("recent", list.length > 0);
+  $("recent-note").textContent = data.keep_days > 0
+    ? `Kept on this computer for ${data.keep_days} days (SPORTS_HELPERS_KEEP_DAYS).`
+    : "Kept on this computer until you delete them.";
+  const when = (s) => new Date(s * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  $("recent-list").innerHTML = list.map((j) => `<li data-job="${j.id}">
+      <div><strong>${esc(j.sport_name)}</strong> · ${esc(j.filename || "clip")}${j.clip_seconds ? ` · ${fmt(j.clip_seconds, 0, " s")}` : ""}
+        <span class="muted small">· ${when(j.created)}${j.provider === "fixture" ? " · sample" : ""}</span>
+        <div class="small ${j.status === "completed" ? "" : "muted"}">${j.status === "completed" ? esc(j.headline || "Completed")
+          : j.status === "failed" ? `Failed: ${esc(j.error || "")}` : "Cancelled"}</div></div>
+      <div class="recent-actions">${j.status === "completed" ? `<button class="small" data-open>Open</button>` : ""}
+        <button class="small" data-delete aria-label="Delete this analysis">Delete</button></div></li>`).join("");
+}
+
+$("recent-list").addEventListener("click", async (e) => {
+  const b = e.target.closest("button");
+  const li = e.target.closest("li");
+  if (!b || !li) return;
+  const id = li.dataset.job;
+  if (b.hasAttribute("data-open")) {
+    leaveTechniqueReview();
+    show("step-results", false);
+    history.replaceState(null, "", `#job=${id}`);
+    await restoreFromUrl();
+  } else if (b.hasAttribute("data-delete")) {
+    if (!confirm("Delete this analysis and its files?")) return;
+    b.disabled = true;
+    try { await api(`/api/jobs/${id}`, { method: "DELETE" }); } catch (err) { alert(err.message); }
+    await loadRecent();
+  }
+});
 
 // A reload (or a shared link on the same server) brings back the job in the URL.
 async function restoreFromUrl() {
@@ -246,7 +284,7 @@ $("cancel").addEventListener("click", async () => {
   try { await api(`/api/jobs/${state.job.id}/cancel`, { method: "POST" }); } catch (e) { $("progress-msg").textContent = e.message; }
 });
 $("retry").addEventListener("click", () => { show("step-ended", false); startJob(); });
-const restart = () => { leaveTechniqueReview(); history.replaceState(null, "", location.pathname); ["step-ended", "step-results", "step-progress"].forEach((id) => show(id, false)); show("step-sport"); show("step-upload"); if (state.upload) renderSetup(); };
+const restart = () => { leaveTechniqueReview(); history.replaceState(null, "", location.pathname); ["step-ended", "step-results", "step-progress"].forEach((id) => show(id, false)); show("step-sport"); show("step-upload"); if (state.upload) renderSetup(); loadRecent(); };
 $("restart").addEventListener("click", restart);
 $("new-analysis").addEventListener("click", restart);
 
