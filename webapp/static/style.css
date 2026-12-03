@@ -173,3 +173,7 @@ footer a { color: inherit; }
 @media print { #rim-picker, #fix-rim { display: none !important; } }
 .charts .rim-stage svg { background: none; border: 0; border-radius: 0; height: 100%; }
 .charts .rim-stage img { width: auto; max-width: 100%; }
+/* Summary tables under the charts: label column left, numbers right, a readable width. */
+.charts figure.wide table.steps { max-width: 760px; }
+.charts figure.wide table.steps th:first-child, .charts figure.wide table.steps td:first-child { text-align: left; }
+.charts figure.wide table.steps th:nth-child(2), .charts figure.wide table.steps td:nth-child(2) { text-align: right; }
